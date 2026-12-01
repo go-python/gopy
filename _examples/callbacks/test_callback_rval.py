@@ -11,7 +11,6 @@
 
 import contextlib
 import io
-import os
 import sys
 
 import callbacks
@@ -56,25 +55,22 @@ delta = sys.getrefcount(L) - before
 if delta != 0:
     raise AssertionError("refcount of the returned list grew by %d over 200 calls" % delta)
 
-# The pybind11 and nanobind trampolines abort the process when a callback
-# raises, or returns something that won't convert.
-if os.environ.get("GOPY_BACKEND") not in ("pybind11", "nanobind"):
-    # A result that fails to convert gets reported like a callback's own
-    # error, not left pending for the next Python code to trip over.
-    _, err = quietly(callbacks.Apply, 1.5, lambda x: "abc")
-    if "TypeError" not in err:
-        raise AssertionError("Apply(1.5, lambda x: 'abc') reported %r, want a TypeError" % err)
+# A result that fails to convert gets reported like a callback's own
+# error, not left pending for the next Python code to trip over.
+_, err = quietly(callbacks.Apply, 1.5, lambda x: "abc")
+if "TypeError" not in err:
+    raise AssertionError("Apply(1.5, lambda x: 'abc') reported %r, want a TypeError" % err)
 
-    # A callback that raises has no result to convert: Go gets the zero
-    # value.
-    got, err = quietly(callbacks.Sum, 3, boom)
-    if got != 0 or "ValueError: boom" not in err:
-        raise AssertionError("Sum(3, boom) = %r, reporting %r; want 0, reporting the ValueError" % (got, err))
+# A callback that raises has no result to convert: Go gets the zero
+# value.
+got, err = quietly(callbacks.Sum, 3, boom)
+if got != 0 or "ValueError: boom" not in err:
+    raise AssertionError("Sum(3, boom) = %r, reporting %r; want 0, reporting the ValueError" % (got, err))
 
-    # Converting a missing string result segfaulted.
-    if hasattr(callbacks, "Label"):
-        got, err = quietly(callbacks.Label, 1, boom)
-        if got != "" or "ValueError: boom" not in err:
-            raise AssertionError("Label(1, boom) = %r, reporting %r; want '', reporting the ValueError" % (got, err))
+# Converting a missing string result segfaulted.
+if hasattr(callbacks, "Label"):
+    got, err = quietly(callbacks.Label, 1, boom)
+    if got != "" or "ValueError: boom" not in err:
+        raise AssertionError("Label(1, boom) = %r, reporting %r; want '', reporting the ValueError" % (got, err))
 
 print("OK")
