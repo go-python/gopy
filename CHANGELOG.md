@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/go-python/gopy/compare/v0.6.0...v0.6.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* proper GIL handling, increase testing for symbols & complex numbers ([#401](https://github.com/go-python/gopy/issues/401)); callback exceptions are still swallowed, see [#423](https://github.com/go-python/gopy/issues/423) ([48831f8](https://github.com/go-python/gopy/commit/48831f847a1ff01797c83d52e06d4b883a6129f6))
+
 ## [0.6.0](https://github.com/go-python/gopy/compare/v0.5.3...v0.6.0) (2026-11-05)
 
 
