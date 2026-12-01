@@ -203,25 +203,29 @@ def callback_trampoline(ctype, idx):
     call = "fn(%s)" % ", ".join(call_args)
     cxxret = "void" if ret == "void" else cxxparam(ret)
     zero = "" if ret == "void" else " 0"
+    # Every path through the try returns: falling out of it would reach the
+    # PyErr_Print below with no error set, which is a fatal error.
     if ret == "void":
-        body = "%s;" % call
+        body = "%s;\n        return;" % call
     elif ret == "bool":
         body = "return nb::cast<bool>(%s) ? 1 : 0;" % call
     else:
         body = "return nb::cast<%s>(%s);" % (ret, call)
-    # A raised exception must not reach the extern "C" boundary as a C++
-    # exception: unwinding through Go's compiled call frames is undefined
-    # behavior (a hard crash in practice).  Printing it and returning the
-    # zero value instead matches what cffi's ffi.callback does by default.
-    body = (
-        "try {\n"
-        "        %s\n"
-        "    } catch (nb::python_error& e) {\n"
-        "        e.restore();\n"
-        "        PyErr_Print();\n"
-        "        return%s;\n"
-        "    }" % (body, zero)
-    )
+    # No exception may reach the extern "C" boundary as a C++ exception:
+    # unwinding through Go's compiled call frames ends in std::terminate.  So
+    # each one -- the callable raising, its result failing to convert, or
+    # any other C++ exception, including one from gopy_cb_lookup -- becomes a
+    # Python error that gets printed, and Go gets the zero value instead.
+    # That matches what cffi's ffi.callback does by default.  nanobind's
+    # cast_error is a bare std::bad_cast, with no message of its own, so the
+    # TypeError names the C++ type the result should have converted to.
+    cast_catch = ""
+    if ret != "void":
+        cast_catch = (
+            "    } catch (nb::cast_error&) {\n"
+            '        PyErr_SetString(PyExc_TypeError, "callback result can\'t be converted to C++ type \'%s\'");\n'
+            % ret
+        )
     return (
         # gil must be declared (and so acquired) before fn: C++ destroys
         # locals in reverse declaration order, and fn (an nb::callable) needs
@@ -230,11 +234,22 @@ def callback_trampoline(ctype, idx):
         'extern "C" %s gopy_cb_%d(int64_t h%s) {\n'
         "    nb::gil_scoped_acquire gil;\n"
         "    nb::callable fn;\n"
-        "    if (!gopy_cb_lookup(h, fn)) {\n"
-        "        return%s;\n"
+        "    try {\n"
+        "        if (!gopy_cb_lookup(h, fn)) {\n"
+        "            return%s;\n"
+        "        }\n"
+        "        %s\n"
+        "    } catch (nb::python_error& e) {\n"
+        "        e.restore();\n"
+        "%s"
+        "    } catch (std::exception& e) {\n"
+        "        PyErr_SetString(PyExc_RuntimeError, e.what());\n"
+        "    } catch (...) {\n"
+        '        PyErr_SetString(PyExc_RuntimeError, "unknown C++ exception in a gopy callback");\n'
         "    }\n"
-        "    %s\n"
-        "}" % (cxxret, idx, params, zero, body)
+        "    PyErr_Print();\n"
+        "    return%s;\n"
+        "}" % (cxxret, idx, params, zero, body, cast_catch, zero)
     )
 
 
