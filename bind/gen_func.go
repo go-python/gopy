@@ -67,6 +67,7 @@ func (g *pyGen) genFuncSig(sym *symbol, fsym *Func) bool {
 	}
 
 	nargs = len(args)
+	goNames := goSafeArgs(args, fsym.pkg.Name())
 	for i := 0; i < nargs; i++ {
 		arg := args[i]
 		sarg := current.symtype(arg.GoType())
@@ -74,17 +75,18 @@ func (g *pyGen) genFuncSig(sym *symbol, fsym *Func) bool {
 			return false
 		}
 		anm := pySafeArg(arg.Name(), i)
+		goAnm := goNames[i]
 
-		cbGoArg, cbPyArg, isCb := g.shim.callbackParam(g, anm, sarg)
+		cbGoArg, cbPyArg, isCb := g.shim.callbackParam(g, goAnm, sarg)
 		switch {
 		case isCb:
 			goArgs = append(goArgs, cbGoArg)
 			pyArgs = append(pyArgs, cbPyArg)
 		case ifchandle && arg.sym.goname == "interface{}":
-			goArgs = append(goArgs, fmt.Sprintf("%s %s", anm, CGoHandle))
+			goArgs = append(goArgs, fmt.Sprintf("%s %s", goAnm, CGoHandle))
 			pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s')", PyHandle, anm))
 		default:
-			goArgs = append(goArgs, fmt.Sprintf("%s %s", anm, sarg.cgoname))
+			goArgs = append(goArgs, fmt.Sprintf("%s %s", goAnm, sarg.cgoname))
 			if sarg.cpyname == "PyObject*" {
 				pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s', transfer_ownership=False)", sarg.cpyname, anm))
 			} else {
@@ -231,12 +233,14 @@ func (g *pyGen) genFuncComplexPlainC(fsym *Func) bool {
 
 	ret := current.symtype(res[0].GoType())
 	var goArgs, pyArgs, callArgs, wpArgs []string
+	goNames := goSafeArgs(args, fsym.pkg.Name())
 	for i, arg := range args {
 		anm := pySafeArg(arg.Name(), i)
+		goAnm := goNames[i]
 		sarg := current.symtype(arg.GoType())
-		goArgs = append(goArgs, g.cgoParam(anm, sarg))
+		goArgs = append(goArgs, g.cgoParam(goAnm, sarg))
 		pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s')", g.cpyName(sarg), anm))
-		callArgs = append(callArgs, g.cgoToGo(sarg, anm))
+		callArgs = append(callArgs, g.cgoToGo(sarg, goAnm))
 		wpArgs = append(wpArgs, anm)
 	}
 
@@ -289,7 +293,7 @@ func needsGILForArgMarshal(sym *symbol) bool {
 // argCallExpr returns the Go-side expression used to pass a Python-wrapped
 // argument to the wrapped Go call, and whether that expression must be
 // evaluated before the GIL is released (see needsGILForArgMarshal). anm is
-// the argument's Python-side (pySafeArg) name; isVariadicTail marks the
+// the argument's Go-side (goSafeArg) name; isVariadicTail marks the
 // trailing "arg" that stands in for a whole variadic slice rather than a
 // single marshalled scalar.
 //
@@ -352,10 +356,11 @@ func (g *pyGen) genFuncBody(sym *symbol, fsym *Func) {
 
 	g.gofile.Printf(" {\n")
 	g.gofile.Indent()
+	goNames := goSafeArgs(args, fsym.pkg.Name())
 	if fsym.hasfun {
 		for i, arg := range args {
 			if arg.sym.isSignature() {
-				g.gofile.Print(g.shim.callbackPrologue(pySafeArg(arg.Name(), i)))
+				g.gofile.Print(g.shim.callbackPrologue(goNames[i]))
 			}
 		}
 	}
@@ -368,9 +373,9 @@ func (g *pyGen) genFuncBody(sym *symbol, fsym *Func) {
 	// and only if it is also the expression used at the call site.
 	argExprs := make([]string, len(args))
 	for i, arg := range args {
-		anm := pySafeArg(arg.Name(), i)
+		goAnm := goNames[i]
 		isVariadicTail := fsym.isVariadic && i == len(args)-1
-		expr, needsGIL := g.argCallExpr(ifchandle, isVariadicTail, anm, arg.sym)
+		expr, needsGIL := g.argCallExpr(ifchandle, isVariadicTail, goAnm, arg.sym)
 		if needsGIL {
 			varnm := fmt.Sprintf("_premarshal%d", i)
 			g.gofile.Printf("%s := %s\n", varnm, expr)

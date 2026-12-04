@@ -105,8 +105,9 @@ func (g *pyGen) callbackSig(sym *symbol) *callbackSig {
 		return nil
 	}
 	cb := &callbackSig{}
+	names := goSafeTuple(sig.Params())
 	for i := 0; i < sig.Params().Len(); i++ {
-		p, ok := newCallbackParam(sig.Params().At(i), i)
+		p, ok := newCallbackParam(sig.Params().At(i), names[i])
 		if !ok {
 			return nil
 		}
@@ -128,13 +129,12 @@ func cStringPre(nm, expr string) string {
 	return fmt.Sprintf("_c%[1]s := %[2]s\ndefer C.free(unsafe.Pointer(_c%[1]s))\n", nm, expr)
 }
 
-func newCallbackParam(v *types.Var, i int) (callbackParam, bool) {
+func newCallbackParam(v *types.Var, nm string) (callbackParam, bool) {
 	typ := v.Type()
 	vsym := current.symtype(typ)
 	if vsym == nil {
 		return callbackParam{}, false
 	}
-	nm := pySafeArg(v.Name(), i)
 	p := callbackParam{name: nm, gotyp: current.typeGoName(typ)}
 
 	if vsym.hasHandle() && vsym.isPtrOrIface() {

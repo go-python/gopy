@@ -104,3 +104,72 @@ func TestAddSignatureTypeVoidDecrefsResult(t *testing.T) {
 		t.Fatalf("generated closure does not decref the callable's result before releasing the GIL:\n%s", got)
 	}
 }
+
+func TestGoSafeNames(t *testing.T) {
+	tests := []struct {
+		name  string
+		args  []string
+		pkgnm string
+		want  []string
+	}{
+		{"no collision", []string{"x", "y"}, "packet", []string{"x", "y"}},
+		{"package name", []string{"packet"}, "packet", []string{"_packet"}},
+		{"package name among others", []string{"a", "packet", "b"}, "packet", []string{"a", "_packet", "b"}},
+		{"empty name", []string{""}, "packet", []string{"arg_0"}},
+		{"empty name colliding", []string{"", ""}, "arg_1", []string{"arg_0", "_arg_1"}},
+		{"python keyword", []string{"lambda"}, "packet", []string{"mylambda"}},
+		{"python keyword colliding", []string{"lambda"}, "mylambda", []string{"_mylambda"}},
+		{"python keyword next to its rename", []string{"lambda", "mylambda"}, "", []string{"mylambda", "_mylambda"}},
+		{"double collision", []string{"packet", "_packet"}, "packet", []string{"__packet", "_packet"}},
+		{"triple collision", []string{"_packet", "packet", "__packet"}, "packet", []string{"_packet", "___packet", "__packet"}},
+		{"prefixed arg without collision", []string{"_packet"}, "packet", []string{"_packet"}},
+		{"no package", []string{"packet"}, "", []string{"packet"}},
+		{"blank", []string{"_", "_"}, "", []string{"__", "___"}},
+		{"shim locals", []string{"_saved_thread", "vifc", "__err", "cret", "_handle", "goRun"}, "", []string{"__saved_thread", "_vifc", "___err", "_cret", "__handle", "_goRun"}},
+		{"callback locals", []string{"_fun_arg", "_gstate", "_fcargs", "_fcret", "_fcretgo"}, "", []string{"__fun_arg", "__gstate", "__fcargs", "__fcret", "__fcretgo"}},
+		{"premarshal", []string{"_premarshal0", "_premarshal12"}, "", []string{"__premarshal0", "__premarshal12"}},
+		{"imports", []string{"C", "gopyh", "reflect", "unsafe"}, "", []string{"_C", "_gopyh", "_reflect", "_unsafe"}},
+		{"go predeclared", []string{"nil", "int", "len", "true"}, "", []string{"_nil", "_int", "_len", "_true"}},
+		{"c keywords", []string{"char", "double", "void", "_Bool", "restrict"}, "", []string{"_char", "_double", "_void", "__Bool", "_restrict"}},
+		{"c macros", []string{"NULL", "Py_None"}, "", []string{"_NULL", "_Py_None"}},
+		{"c++ keywords", []string{"this", "template", "namespace"}, "", []string{"_this", "_template", "_namespace"}},
+		{"helpers", []string{"boolPyToGo", "complex128GoToPy", "deptrFromHandle_Slice_int", "ptrFromHandle_Ptr_x_T", "handleFromPtr_Ptr_x_T", "gopy_decref"}, "",
+			[]string{"_boolPyToGo", "_complex128GoToPy", "_deptrFromHandle_Slice_int", "_ptrFromHandle_Ptr_x_T", "_handleFromPtr_Ptr_x_T", "_gopy_decref"}},
+		{"plain c callback locals", []string{"_cbh_f", "_cbs_f", "_cbfp_f"}, "", []string{"__cbh_f", "__cbs_f", "__cbfp_f"}},
+		{"rename next to its target", []string{"int", "_int"}, "", []string{"__int", "_int"}},
+		{"near misses kept", []string{"handle", "estr2", "PyToGoX", "myint", "self"}, "", []string{"handle", "estr2", "PyToGoX", "myint", "myself"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := goSafeNames(tt.args, tt.pkgnm)
+			if strings.Join(got, ",") != strings.Join(tt.want, ",") {
+				t.Errorf("goSafeNames(%q, %q) = %q, want %q", tt.args, tt.pkgnm, got, tt.want)
+			}
+		})
+	}
+}
+
+func FuzzGoSafeNames(f *testing.F) {
+	f.Add("packet,_packet,int,_int,__packet", "packet")
+	f.Add("_,_,lambda,mylambda,", "")
+	f.Fuzz(func(t *testing.T, list, pkgnm string) {
+		args := strings.Split(list, ",")
+		got := goSafeNames(args, pkgnm)
+		if len(got) != len(args) {
+			t.Fatalf("got %d names for %d args", len(got), len(args))
+		}
+		seen := map[string]bool{}
+		for i, nm := range got {
+			if seen[nm] {
+				t.Fatalf("duplicate name %q in %q from %q", nm, got, args)
+			}
+			seen[nm] = true
+			if nm == pkgnm || goReserved(nm) {
+				t.Fatalf("name %q from %q is reserved or the package name", nm, args[i])
+			}
+			if safe := pySafeArg(args[i], i); !strings.HasSuffix(nm, safe) || strings.Trim(nm[:len(nm)-len(safe)], "_") != "" {
+				t.Fatalf("name %q is not %q prefixed with underscores", nm, safe)
+			}
+		}
+	})
+}

@@ -56,6 +56,7 @@ var (
 		"_examples/gilstring":   []string{"py3"},
 		"_examples/callbacks":   []string{"py3"},
 		"_examples/cgoldflags":  []string{"py3"},
+		"_examples/packet":      []string{"py3"},
 	}
 
 	testEnvironment = os.Environ()
@@ -1375,6 +1376,57 @@ Variadic 1+2+3+4+5 = 15
 Variadic Struct s(1)+s(2)+s(3) = 6
 Variadic InterFace i(1)+i(2)+i(3) = 6
 Type OK
+`),
+	})
+}
+
+func TestPacket(t *testing.T) {
+	t.Parallel()
+	path := "_examples/packet"
+	testPkg(t, pkg{
+		path:   path,
+		lang:   features[path],
+		cmd:    "build",
+		extras: nil,
+		want: []byte(`GoPacketToBytes(3, p) = 3/ping:7
+GoPacketToBytes(shieldID=4, packet=p) = 4/ping:7
+PingID(p) = 7
+Double(21) = 42
+p.Add(3) = 10
+Double(packet=5) = 10
+p.Add(packet=1) = 8
+Apply(4, square) = 16
+Conj(1+2j) = (1-2j)
+Conj(packet=3-4j) = (3+4j)
+p.Scale(1+1j) = (7+7j)
+p.Scale(packet=2j) = 14j
+Sum() = 0
+Sum(1, 2, 3) = 6
+NewPingFrom(9).ID = 9
+NewPingFrom(packet=11).ID = 11
+Echo('hi') = echo:hi
+Echo(packet='yo') = echo:yo
+Len([1, 2, 3]) = 3
+Len(packet=[]) = 0
+Lookup(m, 'b') = 2
+Lookup(packet=m, key='a') = 1
+Check(5) = 5
+Check(packet=-1) raised RuntimeError: negative packet -1
+Describe('x') = describe:x
+Describe(packet='y') = describe:y
+DescribeHandle(p) = ping:7
+DescribeHandle(packet=p) = ping:7
+p.Merge(q) = 12
+p.Merge(packet=q) = 12
+p.Visit: ID = 7
+p.Shadow(1, 2, 3, 4) = 17
+p.Shadow(vifc=1, gopyh=1, reflect=1, _handle=1) = 11
+Fallible(3, 5) = 15
+Fallible(cret=-1) raised RuntimeError: negative cret -1
+Premarshal(1+1j) = (2+2j)
+Premarshal(_premarshal0=2j) = 4j
+Count([1, 2]) = 2
+Combine(sub) = -1
 `),
 	})
 }
