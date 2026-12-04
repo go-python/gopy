@@ -1400,6 +1400,33 @@ Conj(1+2j) = (1-2j)
 Conj(packet=3-4j) = (3+4j)
 p.Scale(1+1j) = (7+7j)
 p.Scale(packet=2j) = 14j
+Sum() = 0
+Sum(1, 2, 3) = 6
+NewPingFrom(9).ID = 9
+NewPingFrom(packet=11).ID = 11
+Echo('hi') = echo:hi
+Echo(packet='yo') = echo:yo
+Len([1, 2, 3]) = 3
+Len(packet=[]) = 0
+Lookup(m, 'b') = 2
+Lookup(packet=m, key='a') = 1
+Check(5) = 5
+Check(packet=-1) raised RuntimeError: negative packet -1
+Describe('x') = describe:x
+Describe(packet='y') = describe:y
+DescribeHandle(p) = ping:7
+DescribeHandle(packet=p) = ping:7
+p.Merge(q) = 12
+p.Merge(packet=q) = 12
+p.Visit: ID = 7
+p.Shadow(1, 2, 3, 4) = 17
+p.Shadow(vifc=1, gopyh=1, reflect=1, _handle=1) = 11
+Fallible(3, 5) = 15
+Fallible(cret=-1) raised RuntimeError: negative cret -1
+Premarshal(1+1j) = (2+2j)
+Premarshal(_premarshal0=2j) = 4j
+Count([1, 2]) = 2
+Combine(sub) = -1
 `),
 	})
 }
