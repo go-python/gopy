@@ -1396,6 +1396,10 @@ p.Add(3) = 10
 Double(packet=5) = 10
 p.Add(packet=1) = 8
 Apply(4, square) = 16
+Conj(1+2j) = (1-2j)
+Conj(packet=3-4j) = (3+4j)
+p.Scale(1+1j) = (7+7j)
+p.Scale(packet=2j) = 14j
 `),
 	})
 }

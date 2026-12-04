@@ -55,3 +55,14 @@ func (p *Ping) Add(packet int) int {
 func Apply(n int, packet func(i int) int) int {
 	return packet(n)
 }
+
+// Conj takes a complex parameter named after the package, which is
+// marshalled before the GIL is released.
+func Conj(packet complex128) complex128 {
+	return complex(real(packet), -imag(packet))
+}
+
+// Scale takes a complex parameter named after the package, on a method.
+func (p *Ping) Scale(packet complex128) complex128 {
+	return complex(float64(p.ID), 0) * packet
+}
