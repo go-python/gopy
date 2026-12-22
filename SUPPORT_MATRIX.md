@@ -9,6 +9,7 @@ _examples/arrays | yes
 _examples/callbacks | yes
 _examples/cgo | yes
 _examples/cgoldflags | yes
+_examples/complexfuncs | yes
 _examples/consts | yes
 _examples/cstrings | yes
 _examples/empty | yes

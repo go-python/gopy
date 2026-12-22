@@ -26,38 +26,39 @@ import (
 var (
 	testBackends = map[string]string{}
 	features     = map[string][]string{
-		"_examples/hi":          []string{"py3"},
-		"_examples/gobytes":     []string{"py3"},
-		"_examples/funcs":       []string{"py3"},
-		"_examples/sliceptr":    []string{"py3"},
-		"_examples/simple":      []string{"py3"},
-		"_examples/empty":       []string{"py3"},
-		"_examples/named":       []string{"py3"},
-		"_examples/structs":     []string{"py3"},
-		"_examples/consts":      []string{"py3"},
-		"_examples/vars":        []string{"py3"},
-		"_examples/seqs":        []string{"py3"},
-		"_examples/cgo":         []string{"py3"},
-		"_examples/pyerrors":    []string{"py3"},
-		"_examples/iface":       []string{"py3"},
-		"_examples/pointers":    []string{"py3"},
-		"_examples/arrays":      []string{"py3"},
-		"_examples/slices":      []string{"py3"},
-		"_examples/maps":        []string{"py3"},
-		"_examples/gostrings":   []string{"py3"},
-		"_examples/rename":      []string{"py3"},
-		"_examples/lot":         []string{"py3"},
-		"_examples/unicode":     []string{"py3"},
-		"_examples/osfile":      []string{"py3"},
-		"_examples/gopygc":      []string{"py3"},
-		"_examples/cstrings":    []string{"py3"},
-		"_examples/pkgconflict": []string{"py3"},
-		"_examples/variadic":    []string{"py3"},
-		"_examples/gilstring":   []string{"py3"},
-		"_examples/callbacks":   []string{"py3"},
-		"_examples/cgoldflags":  []string{"py3"},
-		"_examples/packet":      []string{"py3"},
-		"_examples/gopy_r":      []string{"py3"},
+		"_examples/hi":           []string{"py3"},
+		"_examples/gobytes":      []string{"py3"},
+		"_examples/funcs":        []string{"py3"},
+		"_examples/sliceptr":     []string{"py3"},
+		"_examples/simple":       []string{"py3"},
+		"_examples/empty":        []string{"py3"},
+		"_examples/named":        []string{"py3"},
+		"_examples/structs":      []string{"py3"},
+		"_examples/consts":       []string{"py3"},
+		"_examples/vars":         []string{"py3"},
+		"_examples/seqs":         []string{"py3"},
+		"_examples/cgo":          []string{"py3"},
+		"_examples/pyerrors":     []string{"py3"},
+		"_examples/iface":        []string{"py3"},
+		"_examples/pointers":     []string{"py3"},
+		"_examples/arrays":       []string{"py3"},
+		"_examples/slices":       []string{"py3"},
+		"_examples/maps":         []string{"py3"},
+		"_examples/gostrings":    []string{"py3"},
+		"_examples/rename":       []string{"py3"},
+		"_examples/lot":          []string{"py3"},
+		"_examples/unicode":      []string{"py3"},
+		"_examples/osfile":       []string{"py3"},
+		"_examples/gopygc":       []string{"py3"},
+		"_examples/cstrings":     []string{"py3"},
+		"_examples/pkgconflict":  []string{"py3"},
+		"_examples/variadic":     []string{"py3"},
+		"_examples/gilstring":    []string{"py3"},
+		"_examples/callbacks":    []string{"py3"},
+		"_examples/cgoldflags":   []string{"py3"},
+		"_examples/packet":       []string{"py3"},
+		"_examples/gopy_r":       []string{"py3"},
+		"_examples/complexfuncs": []string{"py3"},
 	}
 
 	testEnvironment = os.Environ()
@@ -1397,6 +1398,38 @@ Twice(inc) = 6
 	})
 }
 
+func TestComplexFuncs(t *testing.T) {
+	t.Parallel()
+	path := "_examples/complexfuncs"
+	testPkg(t, pkg{
+		path:   path,
+		lang:   features[path],
+		cmd:    "build",
+		extras: nil,
+		want: []byte(`n.Scale(1+2j) = (3+6j)
+n.Scale(c=2j) = 6j
+n.Scale64(0.5-1j) = (1.5-3j)
+n.Offset(1j, 1, 2) = (4+3j)
+n.Inverse(1j) = -3j
+n.Inverse(0) raised RuntimeError: zero has no inverse
+n.Describe(1-1j) = 3:(1-1i)
+Mixed(2, 1+1j) = (2+2j)
+Mixed(n=3, c=1j) = 3j
+Abs2(3+4j) = 25.0
+FromParts(1.5, -2) = (1.5-2j)
+Divide(4+2j, 2) = (2+1j)
+Divide(1, 0) raised RuntimeError: division by zero
+Check(2) passed
+Check(1j) raised RuntimeError: not real: (0+1i)
+Last() = (5-6j)
+Sum() = 0j
+Sum(1j, 2, 3+1j) = (5+2j)
+Parts(1+1j, 2) = (3+1j)
+Parts(c=1j, c_re=0.5) = (0.5+1j)
+`),
+	})
+}
+
 func TestPacket(t *testing.T) {
 	t.Parallel()
 	path := "_examples/packet"
@@ -1416,8 +1449,8 @@ Apply(4, square) = 16
 Apply(n=2, packet=inc) = 3
 Conj(1+2j) = (1-2j)
 Conj(packet=3-4j) = (3+4j)
-p.ScaleReal(1.5) = 10.5
-p.ScaleReal(packet=0.5) = 3.5
+p.Scale(1+1j) = (7+7j)
+p.Scale(packet=2j) = 14j
 Sum() = 0
 Sum(1, 2, 3) = 6
 NewPingFrom(9).ID = 9

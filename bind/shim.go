@@ -28,9 +28,6 @@ type shimABI interface {
 	// sliceSupported reports whether a slice or array of esym can be
 	// bound; genSliceInit skips it if not.
 	sliceSupported(esym *symbol) bool
-	// genComplexFunc generates fsym if it needs a path of its own for its
-	// complex64/128 values, and reports whether it did.
-	genComplexFunc(g *pyGen, fsym *Func) bool
 	// complexParts returns the cgo type of each part, if a value of sym
 	// crosses as two floats rather than as sym.cgoname.
 	complexParts(sym *symbol) (part string, ok bool)
@@ -122,8 +119,6 @@ func (cpythonShim) pyGenerate(g *pyGen) string {
 func (cpythonShim) funcSupported(g *pyGen, args, res []*Var) bool { return true }
 
 func (cpythonShim) sliceSupported(esym *symbol) bool { return true }
-
-func (cpythonShim) genComplexFunc(g *pyGen, fsym *Func) bool { return false }
 
 func (cpythonShim) complexParts(sym *symbol) (string, bool) { return "", false }
 

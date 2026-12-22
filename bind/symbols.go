@@ -164,33 +164,55 @@ func goSafeNames(args []string, pkgnm string) []string {
 	return names
 }
 
-// goSafeArgs returns goSafeNames for args.
-func goSafeArgs(args []*Var, pkgnm string) []string {
-	names := make([]string, len(args))
-	for i, arg := range args {
-		names[i] = arg.Name()
-	}
-	return goSafeNames(names, pkgnm)
-}
-
-// goSafeComplexNames returns goSafeNames for args that each cross as the two
-// parameters <name>_re and <name>_im (see plainCShim.complexParts), with any
-// name whose parts include pkgnm prefixed with underscores until neither does.
-func goSafeComplexNames(args []string, pkgnm string) []string {
+// goSafeSplitNames returns goSafeNames for args, where each arg marked in
+// split crosses as the two parameters <name>_re and <name>_im (see
+// plainCShim.complexParts) instead: a name whose parts are reserved, equal to
+// pkgnm or already taken is prefixed with underscores until they are none of
+// these.
+func goSafeSplitNames(args []string, split []bool, pkgnm string) []string {
 	names := goSafeNames(args, pkgnm)
-	used := make(map[string]bool, len(names))
-	for _, nm := range names {
-		used[nm] = true
-	}
+	plain := make(map[string]bool, len(names))
+	used := make(map[string]bool, 2*len(names))
 	for i, nm := range names {
-		if nm+"_re" != pkgnm && nm+"_im" != pkgnm {
-			continue
+		if !split[i] {
+			plain[nm] = true
+			used[nm] = true
 		}
-		for used[nm] || nm+"_re" == pkgnm || nm+"_im" == pkgnm {
+	}
+	parts := func(nm string) [2]string { return [2]string{nm + "_re", nm + "_im"} }
+	free := func(nm string) bool {
+		if plain[nm] {
+			return false
+		}
+		for _, p := range parts(nm) {
+			if p == pkgnm || goReserved(p) || used[p] {
+				return false
+			}
+		}
+		return true
+	}
+	take := func(i int, nm string) {
+		names[i] = nm
+		for _, p := range parts(nm) {
+			used[p] = true
+		}
+	}
+	var pending []int
+	for i, nm := range names {
+		switch {
+		case !split[i]:
+		case free(nm):
+			take(i, nm)
+		default:
+			pending = append(pending, i)
+		}
+	}
+	for _, i := range pending {
+		nm := "_" + names[i]
+		for !free(nm) {
 			nm = "_" + nm
 		}
-		names[i] = nm
-		used[nm] = true
+		take(i, nm)
 	}
 	return names
 }

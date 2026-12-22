@@ -135,7 +135,8 @@ func TestCbCType(t *testing.T) {
 }
 
 // TestPlainCFuncSupported checks which functions a plain-C backend binds,
-// and which it skips, for each kind of argument callbackSig rejects.  (A
+// and which it skips, for each kind of argument callbackSig rejects, and
+// for complex64/128 values, which it binds as two floats.  (A
 // callback with two results, or a result that isn't a basic type, never gets
 // this far: package loading drops the function, whatever the backend.)
 func TestPlainCFuncSupported(t *testing.T) {
@@ -158,8 +159,8 @@ func ComplexResult() complex128       { return 0 }
 		"SliceArg":      false,
 		"ComplexArg":    false,
 		"StringResult":  false,
-		"Complex":       false,
-		"ComplexResult": false,
+		"Complex":       true,
+		"ComplexResult": true,
 	}
 	p := loadTestPackage(t, src)
 	g := &pyGen{}

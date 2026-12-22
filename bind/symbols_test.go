@@ -151,26 +151,31 @@ func TestGoSafeNames(t *testing.T) {
 	}
 }
 
-func TestGoSafeComplexNames(t *testing.T) {
+func TestGoSafeSplitNames(t *testing.T) {
 	tests := []struct {
 		name  string
 		args  []string
+		split []bool
 		pkgnm string
 		want  []string
 	}{
-		{"no collision", []string{"a", "a_re"}, "packet", []string{"a", "a_re"}},
-		{"real part is package", []string{"zz"}, "zz_re", []string{"_zz"}},
-		{"imaginary part is package", []string{"zz"}, "zz_im", []string{"_zz"}},
-		{"rename taken", []string{"zz", "_zz"}, "zz_im", []string{"__zz", "_zz"}},
-		{"rename collides again", []string{"_zz", "zz"}, "_zz_re", []string{"__zz", "zz"}},
-		{"after reserved rename", []string{"char"}, "_char_re", []string{"__char"}},
-		{"package itself", []string{"zz"}, "zz", []string{"_zz"}},
+		{"no collision", []string{"a", "a_re"}, []bool{true, true}, "packet", []string{"a", "a_re"}},
+		{"real part is package", []string{"zz"}, []bool{true}, "zz_re", []string{"_zz"}},
+		{"imaginary part is package", []string{"zz"}, []bool{true}, "zz_im", []string{"_zz"}},
+		{"rename taken", []string{"zz", "_zz"}, []bool{true, true}, "zz_im", []string{"__zz", "_zz"}},
+		{"rename collides again", []string{"_zz", "zz"}, []bool{true, true}, "_zz_re", []string{"__zz", "zz"}},
+		{"after reserved rename", []string{"char"}, []bool{true}, "_char_re", []string{"__char"}},
+		{"package itself", []string{"zz"}, []bool{true}, "zz", []string{"_zz"}},
+		{"part is another parameter", []string{"c", "c_re"}, []bool{true, false}, "packet", []string{"_c", "c_re"}},
+		{"part is a later parameter", []string{"c_im", "c"}, []bool{false, true}, "packet", []string{"c_im", "_c"}},
+		{"plain names untouched", []string{"n", "c"}, []bool{false, true}, "packet", []string{"n", "c"}},
+		{"split base is a plain name", []string{"c", "_c"}, []bool{true, false}, "c_re", []string{"__c", "_c"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := goSafeComplexNames(tt.args, tt.pkgnm)
+			got := goSafeSplitNames(tt.args, tt.split, tt.pkgnm)
 			if strings.Join(got, ",") != strings.Join(tt.want, ",") {
-				t.Errorf("goSafeComplexNames(%q, %q) = %q, want %q", tt.args, tt.pkgnm, got, tt.want)
+				t.Errorf("goSafeSplitNames(%q, %v, %q) = %q, want %q", tt.args, tt.split, tt.pkgnm, got, tt.want)
 			}
 		})
 	}

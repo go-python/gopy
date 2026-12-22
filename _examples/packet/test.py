@@ -2,8 +2,6 @@
 # Use of this source code is governed by a BSD-style
 # license that can be found in the LICENSE file.
 
-import os
-
 import packet, go
 
 p = packet.NewPing(7)
@@ -18,13 +16,8 @@ print("Apply(4, square) = %d" % packet.Apply(4, lambda i: i * i))
 print("Apply(n=2, packet=inc) = %d" % packet.Apply(n=2, packet=lambda i: i + 1))
 print("Conj(1+2j) = %s" % packet.Conj(1+2j))
 print("Conj(packet=3-4j) = %s" % packet.Conj(packet=3-4j))
-print("p.ScaleReal(1.5) = %s" % p.ScaleReal(1.5))
-print("p.ScaleReal(packet=0.5) = %s" % p.ScaleReal(packet=0.5))
-if os.environ.get("GOPY_BACKEND") in ("cffi", "pybind11", "nanobind"):
-    assert not hasattr(p, "Scale")
-else:
-    assert p.Scale(1+1j) == 7+7j
-    assert p.Scale(packet=2j) == 14j
+print("p.Scale(1+1j) = %s" % p.Scale(1+1j))
+print("p.Scale(packet=2j) = %s" % p.Scale(packet=2j))
 print("Sum() = %d" % packet.Sum())
 print("Sum(1, 2, 3) = %d" % packet.Sum(1, 2, 3))
 print("NewPingFrom(9).ID = %d" % packet.NewPingFrom(9).ID)
