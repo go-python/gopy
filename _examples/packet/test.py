@@ -18,7 +18,11 @@ print("Apply(4, square) = %d" % packet.Apply(4, lambda i: i * i))
 print("Apply(n=2, packet=inc) = %d" % packet.Apply(n=2, packet=lambda i: i + 1))
 print("Conj(1+2j) = %s" % packet.Conj(1+2j))
 print("Conj(packet=3-4j) = %s" % packet.Conj(packet=3-4j))
-if os.environ.get("GOPY_BACKEND") not in ("cffi", "pybind11", "nanobind"):
+print("p.ScaleReal(1.5) = %s" % p.ScaleReal(1.5))
+print("p.ScaleReal(packet=0.5) = %s" % p.ScaleReal(packet=0.5))
+if os.environ.get("GOPY_BACKEND") in ("cffi", "pybind11", "nanobind"):
+    assert not hasattr(p, "Scale")
+else:
     assert p.Scale(1+1j) == 7+7j
     assert p.Scale(packet=2j) == 14j
 print("Sum() = %d" % packet.Sum())

@@ -67,6 +67,12 @@ func (p *Ping) Scale(packet complex128) complex128 {
 	return complex(float64(p.ID), 0) * packet
 }
 
+// ScaleReal is Scale's counterpart that every backend binds: a float
+// parameter named after the package, on a method.
+func (p *Ping) ScaleReal(packet float64) float64 {
+	return float64(p.ID) * packet
+}
+
 // Sum takes a variadic parameter named after the package.
 func Sum(packet ...int) int {
 	total := 0

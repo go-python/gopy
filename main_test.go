@@ -1381,17 +1381,8 @@ Type OK
 	})
 }
 
-// TestCallbackResult covers callbacks returning the package's own named
-// types, under the plain-C backends only: pybindgen and capi convert such a
-// result to its underlying type, which doesn't compile.
 func TestCallbackResult(t *testing.T) {
 	t.Parallel()
-	switch be, err := bind.BackendFromEnv(); {
-	case err != nil:
-		t.Fatal(err)
-	case be != bind.BackendCFFI && be != bind.BackendPyBind11 && be != bind.BackendNanobind:
-		t.Skipf("named callback results are not supported under %s", be)
-	}
 	path := "_examples/gopy_r"
 	testPkg(t, pkg{
 		path:   path,
@@ -1425,6 +1416,8 @@ Apply(4, square) = 16
 Apply(n=2, packet=inc) = 3
 Conj(1+2j) = (1-2j)
 Conj(packet=3-4j) = (3+4j)
+p.ScaleReal(1.5) = 10.5
+p.ScaleReal(packet=0.5) = 3.5
 Sum() = 0
 Sum(1, 2, 3) = 6
 NewPingFrom(9).ID = 9

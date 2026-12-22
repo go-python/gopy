@@ -1206,7 +1206,7 @@ func (sym *symtab) addSignatureType(pkg *types.Package, obj types.Object, t type
 		py2g += "C.gopy_decref(_fcret)\n"
 		py2g += "C.gopy_err_handle()\n"
 		py2g += "C.PyGILState_Release(_gstate)\n"
-		py2g += "return _fcretgo"
+		py2g += fmt.Sprintf("return %s(_fcretgo)", sym.typeGoName(ret.Type()))
 	}
 	py2g += "}"
 
