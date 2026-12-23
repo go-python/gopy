@@ -1,4 +1,4 @@
-// Copyright 2015 The go-python Authors.  All rights reserved.
+// Copyright 2015-present, The go-python Authors.  All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
@@ -34,7 +34,7 @@ When including multiple packages, list in order of increasing dependency, and us
 ex:
  $ gopy pkg [options] <go-package-name> [other-go-package...]
  $ gopy pkg github.com/go-python/gopy/_examples/hi
-`,
+` + backendHelp,
 		Flag: *flag.NewFlagSet("gopy-pkg", flag.ExitOnError),
 	}
 
@@ -55,6 +55,7 @@ ex:
 	cmd.Flag.String("url", "https://github.com/go-python/gopy", "home page for project")
 	cmd.Flag.Bool("no-warn", false, "suppress warning messages, which may be expected")
 	cmd.Flag.Bool("no-make", false, "do not generate a Makefile, e.g., when called from Makefile")
+	cmd.Flag.Bool("clear-go-tls", false, "emit a _gopy_clear_go_tls() call before every CGo entry (issue #370); off by default, needed only when several gopy extensions share one process and known to crash CPython 3.12+ (issue #395)")
 	cmd.Flag.Bool("dynamic-link", false, "whether to link output shared library dynamically to Python")
 	cmd.Flag.String("build-tags", "", "build tags to be passed to `go build`")
 
@@ -93,6 +94,7 @@ func gopyRunCmdPkg(cmdr *commander.Command, args []string) error {
 
 	bind.NoWarn = cfg.NoWarn
 	bind.NoMake = cfg.NoMake
+	bind.ClearGoTLS = cmdr.Flag.Lookup("clear-go-tls").Value.Get().(bool)
 
 	if cfg.Name == "" {
 		path := args[0]
@@ -104,6 +106,14 @@ func gopyRunCmdPkg(cmdr *commander.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+
+	// GenPyPkgSetup chdirs into the output dir; restore the caller's cwd
+	// when we're done, so a run doesn't strand the process there.
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	defer os.Chdir(cwd)
 
 	setupfn := filepath.Join(cfg.OutputDir, "setup.py")
 

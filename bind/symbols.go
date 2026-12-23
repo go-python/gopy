@@ -1,4 +1,4 @@
-// Copyright 2015 The go-python Authors.  All rights reserved.
+// Copyright 2015-present, The go-python Authors.  All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
@@ -7,7 +7,6 @@ package bind
 import (
 	"fmt"
 	"go/types"
-	"hash/fnv"
 	"sort"
 	"strings"
 	"sync"
@@ -18,12 +17,6 @@ var (
 	universe      *symtab // universe contains Go global types that are not generated
 	current       *symtab // current contains all symbols from current multi-package gen run
 )
-
-func hash(s string) string {
-	h := fnv.New32a()
-	h.Write([]byte(s))
-	return fmt.Sprintf("0x%d", h.Sum32())
-}
 
 // symkind describes the kinds of symbol
 type symkind int
@@ -272,10 +265,6 @@ func (s *symbol) isMap() bool {
 	return (s.kind & skMap) != 0
 }
 
-func (s *symbol) isPySequence() bool {
-	return s.isArray() || s.isSlice() || s.isMap()
-}
-
 func (s *symbol) isSlice() bool {
 	return (s.kind & skSlice) != 0
 }
@@ -299,45 +288,11 @@ func (s *symbol) hasHandle() bool {
 	return !s.isBasic() && !s.isSignature()
 }
 
-func (s *symbol) hasConverter() bool {
-	return (s.go2py != "" || s.py2go != "")
-}
-
-func (s *symbol) pkgname() string {
-	if s.gopkg == nil {
-		return ""
-	}
-	return s.gopkg.Name()
-}
-
 func (s *symbol) GoType() types.Type {
 	if s.goobj != nil {
 		return s.goobj.Type()
 	}
 	return s.gotyp
-}
-
-func (s *symbol) cgotypename() string {
-	typ := s.gotyp
-	switch typ := typ.(type) {
-	case *types.Basic:
-		n := typ.Name()
-		if strings.HasPrefix(n, "untyped ") {
-			n = string(n[len("untyped "):])
-		}
-		return n
-	case *types.Named:
-		obj := s.goobj
-		switch typ.Underlying().(type) {
-		case *types.Struct:
-			return s.cgoname
-		case *types.Interface:
-			if obj.Name() == "error" {
-				return "error"
-			}
-		}
-	}
-	return s.cgoname
 }
 
 // pyPkgId returns the python package-qualified version of Id
@@ -444,22 +399,6 @@ func (sym *symtab) addImport(pkg *types.Package) string {
 	sym.importNames[unm] = p
 	sym.imports[p] = unm
 	return unm
-}
-
-func (sym *symtab) typeof(n string) *symbol {
-	s := sym.sym(n)
-	switch s.kind {
-	case skVar, skConst:
-		tname := sym.fullTypeString(s.goobj.Type())
-		return sym.sym(tname)
-	case skFunc:
-		//FIXME(sbinet): really?
-		return s
-	case skType:
-		return s
-	default:
-		panic(fmt.Errorf("unhandled symbol kind (%v)", s.kind))
-	}
 }
 
 // fullTypeString returns the fully-qualified type string with entire package import path
@@ -636,6 +575,19 @@ func (sym *symtab) buildTuple(tuple *types.Tuple, varnm string, methvar string) 
 	// 	bstr += fmt.Sprintf("}\n")
 	// }
 
+	// PyTuple_New/PyTuple_SetItem below touch raw *C.PyObject values and
+	// must run with the GIL held. This code is spliced verbatim into a
+	// caller-generated function body, so the caller is responsible for
+	// holding the GIL across it -- addSignatureType (its only caller) does
+	// so already, bracketing this output together with the
+	// PyObject_CallObject/decref/return-conversion that follows it in the
+	// same generated closure, under one PyGILState_Ensure/Release. Do not
+	// re-bracket it here: a self-contained Ensure/Release around just this
+	// fragment would be redundant with the caller's (nesting is safe, so it
+	// wouldn't break anything), but it also wouldn't buy anything, since
+	// the built tuple is only ever used later, by the same caller, which
+	// must keep holding the GIL regardless.
+	//
 	// TODO: more efficient to use strings.Builder here..
 	bstr := fmt.Sprintf("%s := C.PyTuple_New(%d)\n", varnm, sz)
 	for i := 0; i < sz; i++ {
@@ -1051,12 +1003,10 @@ func (sym *symtab) addSignatureType(pkg *types.Package, obj types.Object, t type
 	if rets.Len() > 1 {
 		return fmt.Errorf("multiple return values not supported")
 	}
-	retstr := ""
 	var ret *types.Var
 	var rsym *symbol
 
 	if rets.Len() == 1 {
-		retstr = "_fcret := "
 		ret = rets.At(0)
 		rsym = sym.symtype(ret.Type())
 		if rsym == nil {
@@ -1085,43 +1035,59 @@ func (sym *symtab) addSignatureType(pkg *types.Package, obj types.Object, t type
 
 	py2g += "_gstate := C.PyGILState_Ensure()\n"
 
-	// TODO: use strings.Builder
-	if rets.Len() == 0 {
-		py2g += "if C.PyCallable_Check(_fun_arg) == 0 {\n"
-		py2g += "C.PyGILState_Release(_gstate)\n" // Release GIL
-		py2g += "return\n"
-		py2g += "}\n"
-	} else {
+	// zret returns the zero value of the closure's result, if any.
+	zret := "return\n"
+	if rets.Len() == 1 {
 		zstr, err := sym.ZeroToGo(ret.Type(), rsym)
 		if err != nil {
 			return err
 		}
-		py2g += "if C.PyCallable_Check(_fun_arg) == 0 {\n"
-		py2g += "C.PyGILState_Release(_gstate)\n" // Release GIL
-		py2g += fmt.Sprintf("return %s\n", zstr)
-		py2g += "}\n"
+		zret = fmt.Sprintf("return %s\n", zstr)
 	}
+
+	// TODO: use strings.Builder
+	py2g += "if C.PyCallable_Check(_fun_arg) == 0 {\n"
+	py2g += "C.PyGILState_Release(_gstate)\n" // Release GIL
+	py2g += zret
+	py2g += "}\n"
 
 	if nargs > 0 {
 		bstr, err := sym.buildTuple(args, "_fcargs", "_fun_arg")
 		if err != nil {
 			return err
 		}
-		py2g += bstr + retstr
-		py2g += "C.PyObject_CallObject(_fun_arg, _fcargs)\n"
+		py2g += bstr
+		py2g += "_fcret := C.PyObject_CallObject(_fun_arg, _fcargs)\n"
 		py2g += "C.gopy_decref(_fcargs)\n"
 	} else {
 		// TODO: methods not supported for no-args case -- requires self arg..
-		py2g += retstr + "C.PyObject_CallObject(_fun_arg, nil)\n"
+		py2g += "_fcret := C.PyObject_CallObject(_fun_arg, nil)\n"
 	}
-	py2g += "C.gopy_err_handle()\n"
-	py2g += "C.PyGILState_Release(_gstate)\n"
-	if rets.Len() == 1 {
+	// _fcret is a new reference, or NULL if the callable raised. Converting
+	// it to a Go value (pyObjectToGo, e.g. PyLong_AsLongLong/
+	// PyBytes_AsString) and decref'ing it both touch a raw PyObject, so must
+	// happen before PyGILState_Release. The conversion can raise too, so
+	// errors are reported after it. The converted value is stashed in a local
+	// so it can still be returned once the GIL is no longer held.
+	if rets.Len() == 0 {
+		py2g += "C.gopy_decref(_fcret)\n"
+		py2g += "C.gopy_err_handle()\n"
+		py2g += "C.PyGILState_Release(_gstate)\n"
+	} else {
 		cvt, err := sym.pyObjectToGo(ret.Type(), rsym, "_fcret")
 		if err != nil {
 			return err
 		}
-		py2g += fmt.Sprintf("return %s", cvt)
+		py2g += "if _fcret == nil {\n"
+		py2g += "C.gopy_err_handle()\n"
+		py2g += "C.PyGILState_Release(_gstate)\n"
+		py2g += zret
+		py2g += "}\n"
+		py2g += fmt.Sprintf("_fcretgo := %s\n", cvt)
+		py2g += "C.gopy_decref(_fcret)\n"
+		py2g += "C.gopy_err_handle()\n"
+		py2g += "C.PyGILState_Release(_gstate)\n"
+		py2g += "return _fcretgo"
 	}
 	py2g += "}"
 
@@ -1240,14 +1206,6 @@ func (sym *symtab) addInterfaceType(pkg *types.Package, obj types.Object, t type
 		}
 	}
 	return nil
-}
-
-func (sym *symtab) print() {
-	fmt.Printf("\n\n%s\n", strings.Repeat("=", 80))
-	for _, n := range sym.names() {
-		fmt.Printf("%q (kind=%v)\n", n, sym.syms[n].kind)
-	}
-	fmt.Printf("%s\n", strings.Repeat("=", 80))
 }
 
 func init() {

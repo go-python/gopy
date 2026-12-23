@@ -1,4 +1,4 @@
-// Copyright 2019 The go-python Authors.  All rights reserved.
+// Copyright 2015-present, The go-python Authors.  All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
@@ -9,28 +9,6 @@ import (
 	"go/types"
 	"strings"
 )
-
-func (g *pyGen) recurse(gotype types.Type, prefix, name string) {
-	switch t := gotype.(type) {
-	case *types.Basic:
-		// pass
-	case *types.Map:
-		g.recurse(t.Elem(), prefix, "Map_"+t.Key().String()+"_string_elem")
-	case *types.Named:
-		o := t.Obj()
-		if o == nil || o.Pkg() == nil {
-			return
-		}
-		g.recurse(t.Underlying(), prefix, o.Pkg().Name()+"_"+o.Name())
-	case *types.Struct:
-		for i := 0; i < t.NumFields(); i++ {
-			f := t.Field(i)
-			g.recurse(f.Type(), prefix, name+"_"+f.Name()+"_Get")
-		}
-	case *types.Slice:
-		g.recurse(t.Elem(), prefix, "Slice_string_elem")
-	}
-}
 
 // genFuncSig generates just the signature for binding
 // returns false if function is not suitable for python
@@ -67,6 +45,15 @@ func (g *pyGen) genFuncSig(sym *symbol, fsym *Func) bool {
 		return false
 	}
 
+	if !g.shim.funcSupported(g, args, res) {
+		fname := fsym.GoFmt()
+		if isMethod {
+			fname = sym.goname + "." + fsym.GoName()
+		}
+		fmt.Printf("ignoring function not supported by %s=%s: %s: %s\n", BackendEnvVar, g.cfg.Backend, fname, fsym.GoType())
+		return false
+	}
+
 	var (
 		goArgs []string
 		pyArgs []string
@@ -88,10 +75,15 @@ func (g *pyGen) genFuncSig(sym *symbol, fsym *Func) bool {
 		}
 		anm := pySafeArg(arg.Name(), i)
 
-		if ifchandle && arg.sym.goname == "interface{}" {
+		cbGoArg, cbPyArg, isCb := g.shim.callbackParam(g, anm, sarg)
+		switch {
+		case isCb:
+			goArgs = append(goArgs, cbGoArg)
+			pyArgs = append(pyArgs, cbPyArg)
+		case ifchandle && arg.sym.goname == "interface{}":
 			goArgs = append(goArgs, fmt.Sprintf("%s %s", anm, CGoHandle))
 			pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s')", PyHandle, anm))
-		} else {
+		default:
 			goArgs = append(goArgs, fmt.Sprintf("%s %s", anm, sarg.cgoname))
 			if sarg.cpyname == "PyObject*" {
 				pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s', transfer_ownership=False)", sarg.cpyname, anm))
@@ -196,9 +188,75 @@ func (g *pyGen) genFuncSig(sym *symbol, fsym *Func) bool {
 }
 
 func (g *pyGen) genFunc(o *Func) {
+	if g.shim.genComplexFunc(g, o) {
+		return
+	}
 	if g.genFuncSig(nil, o) {
 		g.genFuncBody(nil, o)
 	}
+}
+
+// genFuncComplexPlainC generates a plain (non-method) function whose every
+// argument and its one return value are complex64/128, which the normal path
+// (genFuncSig/genFuncBody) can't do under a plain-C backend, where a complex
+// value crosses as two floats (see plainCShim.complexParts in plainc.go).  It returns false, writing
+// nothing, if the signature doesn't fit that narrow shape (methods, a mix of
+// complex and other argument types, or an error return): genFuncSig's
+// PyObject* check then skips the function instead of emitting code that
+// fails to compile.
+func (g *pyGen) genFuncComplexPlainC(fsym *Func) bool {
+	sig := fsym.sig
+	if sig == nil || fsym.isVariadic || fsym.err {
+		return false
+	}
+	args := sig.Params()
+	res := sig.Results()
+	if len(res) != 1 || !isComplexSym(current.symtype(res[0].GoType())) {
+		return false
+	}
+	for _, arg := range args {
+		if !isComplexSym(current.symtype(arg.GoType())) {
+			return false
+		}
+	}
+
+	gname := fsym.GoName()
+	if g.cfg.RenameCase {
+		gname = toSnakeCase(gname)
+	}
+	gname, gdoc, err := extractPythonName(gname, fsym.Doc())
+	if err != nil {
+		return false
+	}
+
+	ret := current.symtype(res[0].GoType())
+	var goArgs, pyArgs, callArgs, wpArgs []string
+	for i, arg := range args {
+		anm := pySafeArg(arg.Name(), i)
+		sarg := current.symtype(arg.GoType())
+		goArgs = append(goArgs, g.cgoParam(anm, sarg))
+		pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s')", g.cpyName(sarg), anm))
+		callArgs = append(callArgs, g.cgoToGo(sarg, anm))
+		wpArgs = append(wpArgs, anm)
+	}
+
+	g.gofile.Printf("\n//export %s\n", fsym.ID())
+	g.gofile.Printf("func %s(%s) %s {\n", fsym.ID(), strings.Join(goArgs, ", "), g.cgoResult(ret))
+	g.gofile.Indent()
+	g.gofile.Printf("return %s\n", g.goToCgo(ret, fmt.Sprintf("%s(%s)", fsym.GoFmt(), strings.Join(callArgs, ", "))))
+	g.gofile.Outdent()
+	g.gofile.Printf("}\n\n")
+
+	g.pybuild.Printf("mod.add_function('%s', retval('%s'), [%s])\n", fsym.ID(), g.cpyName(ret), strings.Join(pyArgs, ", "))
+
+	g.pywrap.Printf("def %s(%s):\n", gname, strings.Join(wpArgs, ", "))
+	g.pywrap.Indent()
+	g.pywrap.Printf(`"""%s"""`, gdoc)
+	g.pywrap.Printf("\n")
+	g.pywrap.Printf("return _%s.%s(%s)\n", g.cfg.Name, fsym.ID(), strings.Join(wpArgs, ", "))
+	g.pywrap.Outdent()
+
+	return true
 }
 
 func (g *pyGen) genMethod(s *symbol, o *Func) {
@@ -214,6 +272,47 @@ func isIfaceHandle(gdoc string) (bool, string) {
 		return true, gdoc
 	}
 	return false, gdoc
+}
+
+// needsGILForArgMarshal reports whether converting a Python-side argument of
+// this symbol's type touches a raw *C.PyObject on the Go side (e.g.
+// complex64/complex128 via PyComplex_AsCComplex). Such conversions must run
+// while the GIL is still held, not inline in the wrapped call after
+// C.PyEval_SaveThread has released it -- touching a PyObject without the GIL
+// is undefined behavior. The py2go signature closure (isSignature) is
+// excluded: it is invoked later, from inside the wrapped Go call, and already
+// reacquires the GIL itself via PyGILState_Ensure/Release around its body.
+func needsGILForArgMarshal(sym *symbol) bool {
+	return sym.cgoname == "*C.PyObject" && !sym.isSignature() && sym.py2go != ""
+}
+
+// argCallExpr returns the Go-side expression used to pass a Python-wrapped
+// argument to the wrapped Go call, and whether that expression must be
+// evaluated before the GIL is released (see needsGILForArgMarshal). anm is
+// the argument's Python-side (pySafeArg) name; isVariadicTail marks the
+// trailing "arg" that stands in for a whole variadic slice rather than a
+// single marshalled scalar.
+//
+// This is the single place that decides both questions, in one precedence
+// order: ifchandle/interface{} and isSignature never touch a raw PyObject
+// via this expression (a callback's wrapper re-acquires the GIL itself, see
+// shimABI.callbackArg), so they always report needsGIL=false, regardless of
+// the symbol's cgoname. genFuncBody calls it exactly once per argument and
+// uses the returned expression (or the premarshalled variable holding it)
+// at the call site, so a "_premarshalN" can never be declared under one
+// precedence and then left unreferenced under another.
+func (g *pyGen) argCallExpr(ifchandle, isVariadicTail bool, anm string, sym *symbol) (expr string, needsGIL bool) {
+	switch {
+	case ifchandle && sym.goname == "interface{}":
+		return fmt.Sprintf(`gopyh.VarFromHandle((gopyh.CGoHandle)(%s), "interface{}")`, anm), false
+	case sym.isSignature():
+		return g.shim.callbackArg(g, anm, sym), false
+	case sym.py2go != "":
+		expr := fmt.Sprintf("%s(%s)%s", sym.py2go, anm, sym.py2goParenEx)
+		return expr, needsGILForArgMarshal(sym) && !isVariadicTail
+	default:
+		return anm, false
+	}
 }
 
 func (g *pyGen) genFuncBody(sym *symbol, fsym *Func) {
@@ -256,15 +355,31 @@ func (g *pyGen) genFuncBody(sym *symbol, fsym *Func) {
 	if fsym.hasfun {
 		for i, arg := range args {
 			if arg.sym.isSignature() {
-				g.gofile.Printf("_fun_arg := %s\n", pySafeArg(arg.Name(), i))
+				g.gofile.Print(g.shim.callbackPrologue(pySafeArg(arg.Name(), i)))
 			}
 		}
 	}
 
-	g.gofile.Printf("_saved_thread := C.PyEval_SaveThread()\n")
-	if !rvIsErr && nres != 2 {
-		g.gofile.Printf("defer C.PyEval_RestoreThread(_saved_thread)\n")
+	// Decide each argument's call-site expression once, up front, and convert
+	// any argument whose marshalling touches a raw *C.PyObject now, while the
+	// GIL is still held -- before saveThread releases it below for the
+	// duration of the wrapped Go call. The call-argument loop further down
+	// consumes argExprs as-is, so a premarshalled variable is declared here if
+	// and only if it is also the expression used at the call site.
+	argExprs := make([]string, len(args))
+	for i, arg := range args {
+		anm := pySafeArg(arg.Name(), i)
+		isVariadicTail := fsym.isVariadic && i == len(args)-1
+		expr, needsGIL := g.argCallExpr(ifchandle, isVariadicTail, anm, arg.sym)
+		if needsGIL {
+			varnm := fmt.Sprintf("_premarshal%d", i)
+			g.gofile.Printf("%s := %s\n", varnm, expr)
+			expr = varnm
+		}
+		argExprs[i] = expr
 	}
+
+	g.gofile.Print(g.shim.saveThread(!rvIsErr && nres != 2))
 
 	if isMethod {
 		g.gofile.Printf(
@@ -297,19 +412,10 @@ if __err != nil {
 		wrapArgs = append(wrapArgs, "self.handle")
 	}
 	for i, arg := range args {
-		na := ""
 		anm := pySafeArg(arg.Name(), i)
-		switch {
-		case ifchandle && arg.sym.goname == "interface{}":
-			na = fmt.Sprintf(`gopyh.VarFromHandle((gopyh.CGoHandle)(%s), "interface{}")`, anm)
-		case arg.sym.isSignature():
-			na = fmt.Sprintf("%s", arg.sym.py2go)
-		case arg.sym.py2go != "":
-			na = fmt.Sprintf("%s(%s)%s", arg.sym.py2go, anm, arg.sym.py2goParenEx)
-		default:
-			na = anm
-		}
-		if i == len(args)-1 && fsym.isVariadic {
+		isVariadicTail := fsym.isVariadic && i == len(args)-1
+		na := argExprs[i]
+		if isVariadicTail {
 			na = na + "..."
 		}
 		callArgs = append(callArgs, na)
@@ -339,8 +445,13 @@ if __err != nil {
 	// Clear the Go TLS goroutine slot before the CGo entry point so that
 	// Go's needm() runs and establishes the correct per-extension context.
 	// Without this, two extensions sharing the same process can corrupt
-	// each other's heap via TLS collision (issue #370).
-	g.pywrap.Printf("_%s._gopy_clear_go_tls()\n", pkgname)
+	// each other's heap via TLS collision (issue #370). Opt-in and off by
+	// default: the hardcoded TLS store crashes CPython 3.12+ in the common
+	// single-extension case (issue #395), and RTLD_GLOBAL-local loading
+	// already isolates each runtime's goroutine-pointer TLS.
+	if ClearGoTLS {
+		g.pywrap.Printf("_%s._gopy_clear_go_tls()\n", pkgname)
+	}
 
 	// pywrap output
 	mnm := fsym.ID()
@@ -419,12 +530,12 @@ if __err != nil {
 
 	if rvIsErr || nres == 2 {
 		g.gofile.Printf("\n")
-		g.gofile.Printf("C.PyEval_RestoreThread(_saved_thread)\n")
+		g.gofile.Print(g.shim.restoreThread())
 
 		g.gofile.Printf("if __err != nil {\n")
 		g.gofile.Indent()
 		g.gofile.Printf("estr := C.CString(__err.Error())\n")
-		g.gofile.Printf("C.PyErr_SetString(C.PyExc_RuntimeError, estr)\n")
+		g.gofile.Print(g.shim.setError("RuntimeError", "__err.Error()", "estr"))
 		if rvIsErr {
 			g.gofile.Printf("return estr\n") // NOTE: leaked string
 		} else {
