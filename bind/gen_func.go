@@ -67,6 +67,7 @@ func (g *pyGen) genFuncSig(sym *symbol, fsym *Func) bool {
 	}
 
 	nargs = len(args)
+	goNames := g.goArgNames(args, fsym.pkg.Name())
 	for i := 0; i < nargs; i++ {
 		arg := args[i]
 		sarg := current.symtype(arg.GoType())
@@ -74,21 +75,22 @@ func (g *pyGen) genFuncSig(sym *symbol, fsym *Func) bool {
 			return false
 		}
 		anm := pySafeArg(arg.Name(), i)
+		goAnm := goNames[i]
 
-		cbGoArg, cbPyArg, isCb := g.shim.callbackParam(g, anm, sarg)
+		cbGoArg, cbPyArg, isCb := g.shim.callbackParam(g, goAnm, anm, sarg)
 		switch {
 		case isCb:
 			goArgs = append(goArgs, cbGoArg)
 			pyArgs = append(pyArgs, cbPyArg)
 		case ifchandle && arg.sym.goname == "interface{}":
-			goArgs = append(goArgs, fmt.Sprintf("%s %s", anm, CGoHandle))
+			goArgs = append(goArgs, fmt.Sprintf("%s %s", goAnm, CGoHandle))
 			pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s')", PyHandle, anm))
 		default:
-			goArgs = append(goArgs, fmt.Sprintf("%s %s", anm, sarg.cgoname))
-			if sarg.cpyname == "PyObject*" {
-				pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s', transfer_ownership=False)", sarg.cpyname, anm))
+			goArgs = append(goArgs, g.cgoParam(goAnm, sarg))
+			if cpy := g.cpyName(sarg); cpy == "PyObject*" {
+				pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s', transfer_ownership=False)", cpy, anm))
 			} else {
-				pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s')", sarg.cpyname, anm))
+				pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s')", cpy, anm))
 			}
 		}
 
@@ -157,12 +159,12 @@ func (g *pyGen) genFuncSig(sym *symbol, fsym *Func) bool {
 			))
 		}
 
-		if sret.cpyname == "PyObject*" {
-			g.pybuild.Printf("retval('%s', caller_owns_return=True)", sret.cpyname)
+		if cpy := g.cpyName(sret); cpy == "PyObject*" {
+			g.pybuild.Printf("retval('%s', caller_owns_return=True)", cpy)
 		} else {
-			g.pybuild.Printf("retval('%s')", sret.cpyname)
+			g.pybuild.Printf("retval('%s')", cpy)
 		}
-		goRet = fmt.Sprintf("%s", sret.cgoname)
+		goRet = g.cgoResult(sret)
 	} else {
 		g.pybuild.Printf("None")
 	}
@@ -188,75 +190,9 @@ func (g *pyGen) genFuncSig(sym *symbol, fsym *Func) bool {
 }
 
 func (g *pyGen) genFunc(o *Func) {
-	if g.shim.genComplexFunc(g, o) {
-		return
-	}
 	if g.genFuncSig(nil, o) {
 		g.genFuncBody(nil, o)
 	}
-}
-
-// genFuncComplexPlainC generates a plain (non-method) function whose every
-// argument and its one return value are complex64/128, which the normal path
-// (genFuncSig/genFuncBody) can't do under a plain-C backend, where a complex
-// value crosses as two floats (see plainCShim.complexParts in plainc.go).  It returns false, writing
-// nothing, if the signature doesn't fit that narrow shape (methods, a mix of
-// complex and other argument types, or an error return): genFuncSig's
-// PyObject* check then skips the function instead of emitting code that
-// fails to compile.
-func (g *pyGen) genFuncComplexPlainC(fsym *Func) bool {
-	sig := fsym.sig
-	if sig == nil || fsym.isVariadic || fsym.err {
-		return false
-	}
-	args := sig.Params()
-	res := sig.Results()
-	if len(res) != 1 || !isComplexSym(current.symtype(res[0].GoType())) {
-		return false
-	}
-	for _, arg := range args {
-		if !isComplexSym(current.symtype(arg.GoType())) {
-			return false
-		}
-	}
-
-	gname := fsym.GoName()
-	if g.cfg.RenameCase {
-		gname = toSnakeCase(gname)
-	}
-	gname, gdoc, err := extractPythonName(gname, fsym.Doc())
-	if err != nil {
-		return false
-	}
-
-	ret := current.symtype(res[0].GoType())
-	var goArgs, pyArgs, callArgs, wpArgs []string
-	for i, arg := range args {
-		anm := pySafeArg(arg.Name(), i)
-		sarg := current.symtype(arg.GoType())
-		goArgs = append(goArgs, g.cgoParam(anm, sarg))
-		pyArgs = append(pyArgs, fmt.Sprintf("param('%s', '%s')", g.cpyName(sarg), anm))
-		callArgs = append(callArgs, g.cgoToGo(sarg, anm))
-		wpArgs = append(wpArgs, anm)
-	}
-
-	g.gofile.Printf("\n//export %s\n", fsym.ID())
-	g.gofile.Printf("func %s(%s) %s {\n", fsym.ID(), strings.Join(goArgs, ", "), g.cgoResult(ret))
-	g.gofile.Indent()
-	g.gofile.Printf("return %s\n", g.goToCgo(ret, fmt.Sprintf("%s(%s)", fsym.GoFmt(), strings.Join(callArgs, ", "))))
-	g.gofile.Outdent()
-	g.gofile.Printf("}\n\n")
-
-	g.pybuild.Printf("mod.add_function('%s', retval('%s'), [%s])\n", fsym.ID(), g.cpyName(ret), strings.Join(pyArgs, ", "))
-
-	g.pywrap.Printf("def %s(%s):\n", gname, strings.Join(wpArgs, ", "))
-	g.pywrap.Indent()
-	g.pywrap.Printf(`"""%s"""`, gdoc)
-	g.pywrap.Printf("\n")
-	g.pywrap.Printf("return _%s.%s(%s)\n", g.cfg.Name, fsym.ID(), strings.Join(wpArgs, ", "))
-	g.pywrap.Outdent()
-
-	return true
 }
 
 func (g *pyGen) genMethod(s *symbol, o *Func) {
@@ -289,7 +225,7 @@ func needsGILForArgMarshal(sym *symbol) bool {
 // argCallExpr returns the Go-side expression used to pass a Python-wrapped
 // argument to the wrapped Go call, and whether that expression must be
 // evaluated before the GIL is released (see needsGILForArgMarshal). anm is
-// the argument's Python-side (pySafeArg) name; isVariadicTail marks the
+// the argument's Go-side (goSafeArg) name; isVariadicTail marks the
 // trailing "arg" that stands in for a whole variadic slice rather than a
 // single marshalled scalar.
 //
@@ -307,6 +243,8 @@ func (g *pyGen) argCallExpr(ifchandle, isVariadicTail bool, anm string, sym *sym
 		return fmt.Sprintf(`gopyh.VarFromHandle((gopyh.CGoHandle)(%s), "interface{}")`, anm), false
 	case sym.isSignature():
 		return g.shim.callbackArg(g, anm, sym), false
+	case g.splitsComplex(sym):
+		return g.cgoToGo(sym, anm), false
 	case sym.py2go != "":
 		expr := fmt.Sprintf("%s(%s)%s", sym.py2go, anm, sym.py2goParenEx)
 		return expr, needsGILForArgMarshal(sym) && !isVariadicTail
@@ -352,10 +290,11 @@ func (g *pyGen) genFuncBody(sym *symbol, fsym *Func) {
 
 	g.gofile.Printf(" {\n")
 	g.gofile.Indent()
+	goNames := g.goArgNames(args, fsym.pkg.Name())
 	if fsym.hasfun {
 		for i, arg := range args {
 			if arg.sym.isSignature() {
-				g.gofile.Print(g.shim.callbackPrologue(pySafeArg(arg.Name(), i)))
+				g.gofile.Print(g.shim.callbackPrologue(goNames[i]))
 			}
 		}
 	}
@@ -368,9 +307,9 @@ func (g *pyGen) genFuncBody(sym *symbol, fsym *Func) {
 	// and only if it is also the expression used at the call site.
 	argExprs := make([]string, len(args))
 	for i, arg := range args {
-		anm := pySafeArg(arg.Name(), i)
+		goAnm := goNames[i]
 		isVariadicTail := fsym.isVariadic && i == len(args)-1
-		expr, needsGIL := g.argCallExpr(ifchandle, isVariadicTail, anm, arg.sym)
+		expr, needsGIL := g.argCallExpr(ifchandle, isVariadicTail, goAnm, arg.sym)
 		if needsGIL {
 			varnm := fmt.Sprintf("_premarshal%d", i)
 			g.gofile.Printf("%s := %s\n", varnm, expr)
@@ -392,11 +331,7 @@ if __err != nil {
 			if ret.sym.zval == "" {
 				fmt.Printf("gopy: programmer error: empty zval zero value in symbol: %v\n", ret.sym)
 			}
-			if ret.sym.go2py != "" {
-				g.gofile.Printf("return %s(%s)%s\n", ret.sym.go2py, ret.sym.zval, ret.sym.go2pyParenEx)
-			} else {
-				g.gofile.Printf("return %s\n", ret.sym.zval)
-			}
+			g.gofile.Printf("return %s\n", g.goToCgo(ret.sym, ret.sym.zval))
 		} else {
 			g.gofile.Printf("return\n")
 		}
@@ -486,7 +421,7 @@ if __err != nil {
 			g.gofile.Printf("cret := ")
 		case ret.sym.go2py != "":
 			hasRetCvt = true
-			g.gofile.Printf("return %s(", ret.sym.go2py)
+			g.gofile.Printf("return ")
 		default:
 			g.gofile.Printf("return ")
 		}
@@ -510,8 +445,7 @@ if __err != nil {
 		funCall = fmt.Sprintf("%s(%s)", fsym.GoFmt(), strings.Join(callArgs, ", "))
 	}
 	if hasRetCvt {
-		ret := res[0]
-		funCall += fmt.Sprintf(")%s", ret.sym.go2pyParenEx)
+		funCall = g.goToCgo(res[0].sym, funCall)
 	}
 
 	if nres == 0 {
@@ -544,11 +478,7 @@ if __err != nil {
 			if ret.sym.zval == "" {
 				fmt.Printf("gopy: programmer error: empty zval zero value in symbol: %v\n", ret.sym)
 			}
-			if ret.sym.go2py != "" {
-				g.gofile.Printf("return %s(%s)%s\n", ret.sym.go2py, ret.sym.zval, ret.sym.go2pyParenEx)
-			} else {
-				g.gofile.Printf("return %s\n", ret.sym.zval)
-			}
+			g.gofile.Printf("return %s\n", g.goToCgo(ret.sym, ret.sym.zval))
 		}
 		g.gofile.Outdent()
 		g.gofile.Printf("}\n")
@@ -556,14 +486,10 @@ if __err != nil {
 			g.gofile.Printf("return C.CString(\"\")") // NOTE: leaked string
 		} else {
 			ret := res[0]
-			if ret.sym.go2py != "" {
-				if ret.sym.hasHandle() && !ret.sym.isPtrOrIface() {
-					g.gofile.Printf("return %s(&cret)%s", ret.sym.go2py, ret.sym.go2pyParenEx)
-				} else {
-					g.gofile.Printf("return %s(cret)%s", ret.sym.go2py, ret.sym.go2pyParenEx)
-				}
+			if ret.sym.go2py != "" && ret.sym.hasHandle() && !ret.sym.isPtrOrIface() {
+				g.gofile.Printf("return %s", g.goToCgo(ret.sym, "&cret"))
 			} else {
-				g.gofile.Printf("return cret")
+				g.gofile.Printf("return %s", g.goToCgo(ret.sym, "cret"))
 			}
 		}
 	} else if hasAddrOfTmp {

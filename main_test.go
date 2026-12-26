@@ -26,36 +26,39 @@ import (
 var (
 	testBackends = map[string]string{}
 	features     = map[string][]string{
-		"_examples/hi":          []string{"py3"},
-		"_examples/gobytes":     []string{"py3"},
-		"_examples/funcs":       []string{"py3"},
-		"_examples/sliceptr":    []string{"py3"},
-		"_examples/simple":      []string{"py3"},
-		"_examples/empty":       []string{"py3"},
-		"_examples/named":       []string{"py3"},
-		"_examples/structs":     []string{"py3"},
-		"_examples/consts":      []string{"py3"},
-		"_examples/vars":        []string{"py3"},
-		"_examples/seqs":        []string{"py3"},
-		"_examples/cgo":         []string{"py3"},
-		"_examples/pyerrors":    []string{"py3"},
-		"_examples/iface":       []string{"py3"},
-		"_examples/pointers":    []string{"py3"},
-		"_examples/arrays":      []string{"py3"},
-		"_examples/slices":      []string{"py3"},
-		"_examples/maps":        []string{"py3"},
-		"_examples/gostrings":   []string{"py3"},
-		"_examples/rename":      []string{"py3"},
-		"_examples/lot":         []string{"py3"},
-		"_examples/unicode":     []string{"py3"},
-		"_examples/osfile":      []string{"py3"},
-		"_examples/gopygc":      []string{"py3"},
-		"_examples/cstrings":    []string{"py3"},
-		"_examples/pkgconflict": []string{"py3"},
-		"_examples/variadic":    []string{"py3"},
-		"_examples/gilstring":   []string{"py3"},
-		"_examples/callbacks":   []string{"py3"},
-		"_examples/cgoldflags":  []string{"py3"},
+		"_examples/hi":           []string{"py3"},
+		"_examples/gobytes":      []string{"py3"},
+		"_examples/funcs":        []string{"py3"},
+		"_examples/sliceptr":     []string{"py3"},
+		"_examples/simple":       []string{"py3"},
+		"_examples/empty":        []string{"py3"},
+		"_examples/named":        []string{"py3"},
+		"_examples/structs":      []string{"py3"},
+		"_examples/consts":       []string{"py3"},
+		"_examples/vars":         []string{"py3"},
+		"_examples/seqs":         []string{"py3"},
+		"_examples/cgo":          []string{"py3"},
+		"_examples/pyerrors":     []string{"py3"},
+		"_examples/iface":        []string{"py3"},
+		"_examples/pointers":     []string{"py3"},
+		"_examples/arrays":       []string{"py3"},
+		"_examples/slices":       []string{"py3"},
+		"_examples/maps":         []string{"py3"},
+		"_examples/gostrings":    []string{"py3"},
+		"_examples/rename":       []string{"py3"},
+		"_examples/lot":          []string{"py3"},
+		"_examples/unicode":      []string{"py3"},
+		"_examples/osfile":       []string{"py3"},
+		"_examples/gopygc":       []string{"py3"},
+		"_examples/cstrings":     []string{"py3"},
+		"_examples/pkgconflict":  []string{"py3"},
+		"_examples/variadic":     []string{"py3"},
+		"_examples/gilstring":    []string{"py3"},
+		"_examples/callbacks":    []string{"py3"},
+		"_examples/cgoldflags":   []string{"py3"},
+		"_examples/packet":       []string{"py3"},
+		"_examples/gopy_r":       []string{"py3"},
+		"_examples/complexfuncs": []string{"py3"},
 	}
 
 	testEnvironment = os.Environ()
@@ -1375,6 +1378,111 @@ Variadic 1+2+3+4+5 = 15
 Variadic Struct s(1)+s(2)+s(3) = 6
 Variadic InterFace i(1)+i(2)+i(3) = 6
 Type OK
+`),
+	})
+}
+
+func TestCallbackResult(t *testing.T) {
+	t.Parallel()
+	path := "_examples/gopy_r"
+	testPkg(t, pkg{
+		path:   path,
+		lang:   features[path],
+		cmd:    "build",
+		extras: nil,
+		want: []byte(`Apply(seven) = 7
+Halve(even) = True
+Halve(odd) = False
+Twice(inc) = 6
+`),
+	})
+}
+
+func TestComplexFuncs(t *testing.T) {
+	t.Parallel()
+	path := "_examples/complexfuncs"
+	testPkg(t, pkg{
+		path:   path,
+		lang:   features[path],
+		cmd:    "build",
+		extras: nil,
+		want: []byte(`n.Scale(1+2j) = (3+6j)
+n.Scale(c=2j) = 6j
+n.Scale64(0.5-1j) = (1.5-3j)
+n.Offset(1j, 1, 2) = (4+3j)
+n.Inverse(1j) = -3j
+n.Inverse(0) raised RuntimeError: zero has no inverse
+n.Describe(1-1j) = 3:(1-1i)
+Mixed(2, 1+1j) = (2+2j)
+Mixed(n=3, c=1j) = 3j
+Abs2(3+4j) = 25.0
+FromParts(1.5, -2) = (1.5-2j)
+Divide(4+2j, 2) = (2+1j)
+Divide(1, 0) raised RuntimeError: division by zero
+Check(2) passed
+Check(1j) raised RuntimeError: not real: (0+1i)
+Last() = (5-6j)
+Sum() = 0j
+Sum(1j, 2, 3+1j) = (5+2j)
+Parts(1+1j, 2) = (3+1j)
+Parts(c=1j, c_re=0.5) = (0.5+1j)
+`),
+	})
+}
+
+func TestPacket(t *testing.T) {
+	t.Parallel()
+	path := "_examples/packet"
+	testPkg(t, pkg{
+		path:   path,
+		lang:   features[path],
+		cmd:    "build",
+		extras: nil,
+		want: []byte(`GoPacketToBytes(3, p) = 3/ping:7
+GoPacketToBytes(shieldID=4, packet=p) = 4/ping:7
+PingID(p) = 7
+Double(21) = 42
+p.Add(3) = 10
+Double(packet=5) = 10
+p.Add(packet=1) = 8
+Apply(4, square) = 16
+Apply(n=2, packet=inc) = 3
+Conj(1+2j) = (1-2j)
+Conj(packet=3-4j) = (3+4j)
+p.Scale(1+1j) = (7+7j)
+p.Scale(packet=2j) = 14j
+Sum() = 0
+Sum(1, 2, 3) = 6
+NewPingFrom(9).ID = 9
+NewPingFrom(packet=11).ID = 11
+Echo('hi') = echo:hi
+Echo(packet='yo') = echo:yo
+Len([1, 2, 3]) = 3
+Len(packet=[]) = 0
+Lookup(m, 'b') = 2
+Lookup(packet=m, key='a') = 1
+Check(5) = 5
+Check(packet=-1) raised RuntimeError: negative packet -1
+Describe('x') = describe:x
+Describe(packet='y') = describe:y
+DescribeHandle(p) = ping:7
+DescribeHandle(packet=p) = ping:7
+p.Merge(q) = 12
+p.Merge(packet=q) = 12
+p.Visit: ID = 7
+p.Shadow(1, 2, 3) = 13
+p.Shadow(vifc=1, gopyh=1, reflect=1) = 10
+Fallible(3, 5) = 15
+Fallible(cret=-1) raised RuntimeError: negative cret -1
+Premarshal(1+1j) = (2+2j)
+Premarshal(_premarshal0=2j) = 4j
+Count([1, 2]) = 2
+Combine(sub) = -1
+Invoke(len+n) = 12
+Inspect: v = hi, n = 8
+Inspect(inspect) = 8
+Tally(tens) = 25
+Relay(lens) = 23
 `),
 	})
 }

@@ -88,6 +88,145 @@ func pySafeArg(anm string, idx int) string {
 	return pySafeName(anm)
 }
 
+// goReservedNames are identifiers that generated go code, or the C that cgo
+// generates from it, refers to inside a wrapper: shim locals and imports, go
+// predeclared identifiers, and C/C++ keywords and macros.
+var goReservedNames = map[string]bool{}
+
+func init() {
+	for _, list := range []string{
+		"C _ _handle goRun _saved_thread vifc __err cret estr _fun_arg _gstate _fcargs _fcret _fcretgo gopyh reflect unsafe gopySetError",
+		"any bool byte comparable complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr",
+		"true false iota nil append cap clear close complex copy delete imag len make max min new panic print println real recover",
+		"auto break case char const continue default do double else enum extern float for goto if inline long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while",
+		"_Alignas _Alignof _Atomic _Bool _Complex _Generic _Imaginary _Noreturn _Static_assert _Thread_local alignas alignof constexpr nullptr static_assert thread_local typeof typeof_unqual",
+		"asm catch class concept consteval constinit const_cast decltype dynamic_cast explicit export friend mutable namespace noexcept operator private protected public reinterpret_cast requires static_cast template this throw try typeid typename using virtual wchar_t char8_t char16_t char32_t",
+		"NULL errno Py_None PyObject Py_BuildValue int64_t uint8_t uint64_t size_t",
+	} {
+		for _, nm := range strings.Fields(list) {
+			goReservedNames[nm] = true
+		}
+	}
+}
+
+var (
+	goReservedPrefixes = []string{"_premarshal", "_cbh_", "_cbs_", "_cbfp_", "gopy_", "ptrFromHandle_", "deptrFromHandle_", "handleFromPtr_"}
+	goReservedSuffixes = []string{"PyToGo", "GoToPy", "PlainC"}
+)
+
+// goReserved reports whether nm could shadow an identifier generated go code
+// relies on.
+func goReserved(nm string) bool {
+	if goReservedNames[nm] {
+		return true
+	}
+	for _, p := range goReservedPrefixes {
+		if strings.HasPrefix(nm, p) {
+			return true
+		}
+	}
+	if nm == "" || nm[0] == '_' {
+		return false
+	}
+	for _, s := range goReservedSuffixes {
+		if strings.HasSuffix(nm, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// goSafeNames returns the names of args in generated go code: their pySafeArg
+// names, with any that is reserved, equal to pkgnm (which that code qualifies
+// calls with) or already taken prefixed with underscores until it is none of
+// these.
+func goSafeNames(args []string, pkgnm string) []string {
+	names := make([]string, len(args))
+	used := make(map[string]bool, len(args))
+	for i, arg := range args {
+		nm := pySafeArg(arg, i)
+		if nm != pkgnm && !goReserved(nm) && !used[nm] {
+			names[i] = nm
+			used[nm] = true
+		}
+	}
+	for i, arg := range args {
+		if names[i] != "" {
+			continue
+		}
+		nm := pySafeArg(arg, i)
+		for nm == pkgnm || goReserved(nm) || used[nm] {
+			nm = "_" + nm
+		}
+		names[i] = nm
+		used[nm] = true
+	}
+	return names
+}
+
+// goSafeSplitNames returns goSafeNames for args, where each arg marked in
+// split crosses as the two parameters <name>_re and <name>_im (see
+// plainCShim.complexParts) instead: a name whose parts are reserved, equal to
+// pkgnm or already taken is prefixed with underscores until they are none of
+// these.
+func goSafeSplitNames(args []string, split []bool, pkgnm string) []string {
+	names := goSafeNames(args, pkgnm)
+	plain := make(map[string]bool, len(names))
+	used := make(map[string]bool, 2*len(names))
+	for i, nm := range names {
+		if !split[i] {
+			plain[nm] = true
+			used[nm] = true
+		}
+	}
+	parts := func(nm string) [2]string { return [2]string{nm + "_re", nm + "_im"} }
+	free := func(nm string) bool {
+		if plain[nm] {
+			return false
+		}
+		for _, p := range parts(nm) {
+			if p == pkgnm || goReserved(p) || used[p] {
+				return false
+			}
+		}
+		return true
+	}
+	take := func(i int, nm string) {
+		names[i] = nm
+		for _, p := range parts(nm) {
+			used[p] = true
+		}
+	}
+	var pending []int
+	for i, nm := range names {
+		switch {
+		case !split[i]:
+		case free(nm):
+			take(i, nm)
+		default:
+			pending = append(pending, i)
+		}
+	}
+	for _, i := range pending {
+		nm := "_" + names[i]
+		for !free(nm) {
+			nm = "_" + nm
+		}
+		take(i, nm)
+	}
+	return names
+}
+
+// goSafeTuple returns goSafeNames for the vars of tuple, which have no
+// package to collide with.
+func goSafeTuple(tuple *types.Tuple) []string {
+	names := make([]string, tuple.Len())
+	for i := range names {
+		names[i] = tuple.At(i).Name()
+	}
+	return goSafeNames(names, "")
+}
+
 // isPyCompatVar checks if var is compatible with python
 func isPyCompatVar(v *symbol) error {
 	if v == nil {
@@ -590,10 +729,11 @@ func (sym *symtab) buildTuple(tuple *types.Tuple, varnm string, methvar string) 
 	//
 	// TODO: more efficient to use strings.Builder here..
 	bstr := fmt.Sprintf("%s := C.PyTuple_New(%d)\n", varnm, sz)
+	names := goSafeTuple(tuple)
 	for i := 0; i < sz; i++ {
 		v := tuple.At(i)
 		typ := v.Type()
-		anm := pySafeArg(v.Name(), i)
+		anm := names[i]
 		vsym := sym.symtype(typ)
 		if vsym == nil {
 			err := sym.addType(v, typ)
@@ -1016,10 +1156,11 @@ func (sym *symtab) addSignatureType(pkg *types.Package, obj types.Object, t type
 
 	if nargs > 0 { // need to deal with unnamed args
 		nsig = "func ("
+		names := goSafeTuple(args)
 		for i := 0; i < nargs; i++ {
 			v := args.At(i)
 			typ := v.Type()
-			anm := pySafeArg(v.Name(), i)
+			anm := names[i]
 			if i > 0 {
 				nsig += ", "
 			}
@@ -1087,7 +1228,7 @@ func (sym *symtab) addSignatureType(pkg *types.Package, obj types.Object, t type
 		py2g += "C.gopy_decref(_fcret)\n"
 		py2g += "C.gopy_err_handle()\n"
 		py2g += "C.PyGILState_Release(_gstate)\n"
-		py2g += "return _fcretgo"
+		py2g += fmt.Sprintf("return %s(_fcretgo)", sym.typeGoName(ret.Type()))
 	}
 	py2g += "}"
 

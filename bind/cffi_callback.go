@@ -35,7 +35,8 @@ func (cffiBackend) cbPrologue(anm string) string {
 
 // cbLit returns a closure that calls the function pointer through
 // trampoline n while _cbs_<anm> is open, and otherwise does nothing (and
-// returns the zero value).
+// returns the zero value, which declares no name a parameter or package
+// could collide with).
 func (cffiBackend) cbLit(cb *callbackSig, n int, anm string) string {
 	var decl, pre []string
 	args := []string{"_cbfp_" + anm}
@@ -45,17 +46,19 @@ func (cffiBackend) cbLit(cb *callbackSig, n int, anm string) string {
 		args = append(args, p.conv)
 	}
 	call := fmt.Sprintf("C.gopy_cb_%d(%s)", n, strings.Join(args, ", "))
-	result := ""
+	result, refused := "", "return"
 	if cb.ret != nil {
-		// named, so that a refused call returns its zero value
-		result = " (_r " + cb.ret.gotyp + ")"
+		zero := "0"
 		if cb.ret.ctype == cbBool {
 			call += " != 0"
+			zero = "false"
 		}
+		result = " " + cb.ret.gotyp
+		refused = "return " + cb.ret.gotyp + "(" + zero + ")"
 		call = "return " + cb.ret.gotyp + "(" + call + ")"
 	}
-	return fmt.Sprintf("func(%[1]s)%[2]s {\nif !_cbs_%[3]s.enter() {\nreturn\n}\ndefer _cbs_%[3]s.leave()\n%[4]s%[5]s\n}",
-		strings.Join(decl, ", "), result, anm, strings.Join(pre, ""), call)
+	return fmt.Sprintf("func(%[1]s)%[2]s {\nif !_cbs_%[3]s.enter() {\n%[6]s\n}\ndefer _cbs_%[3]s.leave()\n%[4]s%[5]s\n}",
+		strings.Join(decl, ", "), result, anm, strings.Join(pre, ""), call, refused)
 }
 
 // cbTrampolines defines a static C function per callback type, that calls
