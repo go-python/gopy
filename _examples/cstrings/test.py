@@ -7,20 +7,19 @@ from __future__ import print_function
 
 import cstrings
 import gc
+import os
 import sys
 
-# resource module is Unix-only, not available on Windows
-# On Windows, use psutil for memory tracking
 if sys.platform == 'win32':
     import psutil
-    HAS_RESOURCE = False
-else:
-    import resource
-    HAS_RESOURCE = True
+elif not sys.platform.startswith('linux'):
+    import subprocess
 
 verbose = False
-iterations = 10000
-size = 4096
+size = 16384         # bytes in each string
+iterations = 2000    # calls per round
+warmup_rounds = 3    # let the allocators reach a steady state first
+measured_rounds = 10
 
 
 def gofnString():
@@ -47,57 +46,47 @@ def gofnMap():
     return m["a"]
 
 
-def print_memory(s):
-    if HAS_RESOURCE:
-        m = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    else:
-        # psutil returns memory in bytes, convert to KB to match resource module
-        m = psutil.Process().memory_info().rss // 1024
-    if verbose:
-        print(s, m)
-    return m
+def current_memory():
+    """Return the bytes of memory this process has resident right now.
+
+    Not resource.getrusage's ru_maxrss: that is the peak, which never goes
+    down, so a passing spike would look like a leak.  (Its unit also varies:
+    bytes on macOS, KB on Linux.)
+    """
+    if sys.platform == 'win32':
+        return psutil.Process().memory_info().rss
+    if sys.platform.startswith('linux'):
+        with open('/proc/self/statm') as f:
+            return int(f.read().split()[1]) * os.sysconf('SC_PAGE_SIZE')
+    # macOS, BSD: the standard library only offers the peak.  ps reports KB.
+    out = subprocess.check_output(['ps', '-o', 'rss=', '-p', str(os.getpid())])
+    return int(out) * 1024
 
 
-def _run_fn(fn):
-    memoryvals = []
-    t = [fn() for _ in range(iterations)]
-    memoryvals.append(print_memory(
-        "Memory usage after first list creation is:"))
+def run_rounds(fn, rounds):
+    for _ in range(rounds):
+        # hold a whole round's results at once, then drop them
+        t = [fn() for _ in range(iterations)]
+        del t
+        gc.collect()
 
-    t = [fn() for _ in range(iterations)]
-    memoryvals.append(print_memory(
-        "Memory usage after second list creation is:"))
 
-    gc.collect()
-    memoryvals.append(print_memory("Memory usage after GC:"))
-
-    t = [fn() for _ in range(iterations)]
-    memoryvals.append(print_memory(
-        "Memory usage after third list creation is:"))
-
-    gc.collect()
-    memoryvals.append(print_memory("Memory usage after GC:"))
-    return memoryvals
-
+# If each call leaks its string, memory grows by all of this.  Memory that is
+# merely not returned to the OS yet amounts to a round or two, however many
+# rounds are run, so half of it separates the two with room on both sides.
+threshold = size * iterations * measured_rounds // 2
 
 for fn in [gofnString, gofnStruct, gofnNestedStruct,  gofnSlice, gofnMap]:
-    alloced = size * iterations
-    a = print_memory("Initial memory:")
-    pass1 = _run_fn(fn)
-    b = print_memory("After first pass:")
-    pass2 = _run_fn(fn)
-    c = print_memory("After second pass:")
+    run_rounds(fn, warmup_rounds)
+    before = current_memory()
+    run_rounds(fn, measured_rounds)
+    after = current_memory()
     if verbose:
-        print(fn.__name__, pass1)
-        print(fn.__name__, pass2)
-        print(fn.__name__, a, b, c)
+        print(fn.__name__, "before:", before, "after:", after,
+              "growth:", after - before, "threshold:", threshold)
 
-    leaked = (c-b) > (size * iterations)
+    leaked = (after - before) > threshold
     print(fn.__name__,  "leaked: ", leaked)
-
-    # bump up the size of each successive test to ensure that leaks
-    # are not absorbed by previous rss growth.
-    size += 4096
 
 
 print("OK")
