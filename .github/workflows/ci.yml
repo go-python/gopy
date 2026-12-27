@@ -29,7 +29,7 @@ jobs:
       matrix:
         # TODO: Consider official support matrix (OS and Go versions) and adjust this matrix accordingly
         go-version: [1.25.x, 1.24.x, 1.23.x, 1.22.x]
-        platform: [ubuntu-latest, windows-latest, macos-15]
+        platform: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ['3.11', '3.12']
     runs-on: ${{ matrix.platform }}
     # A hung step fails here instead of at GitHub's 6h default.
@@ -52,15 +52,15 @@ jobs:
         Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled
 
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
 
     - name: Install Go
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@v7
       with:
         go-version: ${{ matrix.go-version }}
         cache: true
@@ -117,7 +117,7 @@ jobs:
         } >> "$GITHUB_STEP_SUMMARY"
     - name: Upload coverage profile
       if: env.COVERAGE_LEG == 'true'
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: coverage
         path: coverage.out
@@ -144,7 +144,7 @@ jobs:
     # step only warns, and the step summary + artifact above still work.
     - name: Upload-Coverage
       if: env.COVERAGE_LEG == 'true'
-      uses: codecov/codecov-action@v5
+      uses: codecov/codecov-action@v7
       with:
         files: coverage.out
         disable_search: true
@@ -168,7 +168,7 @@ jobs:
     strategy:
       matrix:
         backend: [cffi, pybind11, nanobind, capi]
-        platform: [ubuntu-latest, windows-latest, macos-15]
+        platform: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ['3.11', '3.12']
         include:
           # CXX defaults to "c++" in buildCXXModule (cmd_build.go), which
@@ -211,17 +211,17 @@ jobs:
         Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled
 
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: ${{ matrix.python-version }}
         cache: pip
         cache-dependency-path: .github/requirements-${{ matrix.backend }}.txt
 
     - name: Install Go
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@v7
       with:
         go-version: 1.25.x
         cache: true
@@ -244,7 +244,7 @@ jobs:
 
     - name: Upload-Coverage
       if: env.COVERAGE_LEG == 'true'
-      uses: codecov/codecov-action@v5
+      uses: codecov/codecov-action@v7
       with:
         files: coverage.out
         disable_search: true
@@ -260,15 +260,15 @@ jobs:
     timeout-minutes: 15
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Set up Python
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@v7
       with:
         python-version: '3.12'
 
     - name: Install Go
-      uses: actions/setup-go@v5
+      uses: actions/setup-go@v7
       with:
         go-version: 1.25.x
         cache: true
@@ -284,7 +284,7 @@ jobs:
         python _examples/bench/bench_json.py < benchmark.txt > benchmark.json
 
     - name: Upload benchmark table
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: benchmark
         path: |
@@ -295,7 +295,7 @@ jobs:
     # branch or token needed): every run restores the latest, a pull request
     # from its base branch's.
     - name: Restore benchmark history
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@v6
       with:
         path: benchmark-history
         key: benchmark-history-${{ github.run_id }}
@@ -317,7 +317,7 @@ jobs:
     # Only master's runs make up the history.
     - name: Save benchmark history
       if: github.event_name == 'push'
-      uses: actions/cache/save@v4
+      uses: actions/cache/save@v6
       with:
         path: benchmark-history
         key: benchmark-history-${{ github.run_id }}

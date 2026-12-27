@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2](https://github.com/go-python/gopy/compare/v0.6.1...v0.6.2) (2026-12-26)
+
+
+### Bug Fixes
+
+* pin darwin to macos-latest ([#426](https://github.com/go-python/gopy/issues/426)) ([f77b4af](https://github.com/go-python/gopy/commit/f77b4af122037687daf13805647acf38269502ad))
+
 ## [0.6.1](https://github.com/go-python/gopy/compare/v0.6.0...v0.6.1) (2026-12-01)
 
 
