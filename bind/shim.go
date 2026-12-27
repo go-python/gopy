@@ -170,6 +170,9 @@ func Slice_byte_from_bytes(o *C.PyObject) CGoHandle {
 //export Slice_byte_to_bytes
 func Slice_byte_to_bytes(handle CGoHandle) *C.PyObject {
 	s := deptrFromHandle_Slice_byte(handle)
+	if len(s) == 0 {
+		return C.PyBytes_FromStringAndSize(nil, 0)
+	}
 	ptr := unsafe.Pointer(&s[0])
 	size := len(s)
 	return C.PyBytes_FromStringAndSize((*C.char)(ptr), %s(size))
