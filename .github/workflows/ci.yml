@@ -1,10 +1,22 @@
 name: CI
 
+# release-please's PRs, and their merges to master, change only the files in
+# paths-ignore, on top of code that CI has already tested.  A change to any
+# other file still runs everything.  goreleaser-check.yml compiles version.go
+# on the release PR.  Keep the two lists the same.
 on:
   push:
     branches: [ master ]
+    paths-ignore:
+      - '.release-please-manifest.json'
+      - 'CHANGELOG.md'
+      - 'version.go'
   pull_request:
     branches: [ '**' ]
+    paths-ignore:
+      - '.release-please-manifest.json'
+      - 'CHANGELOG.md'
+      - 'version.go'
 
 env:
   TAGS: "-tags=ci"
