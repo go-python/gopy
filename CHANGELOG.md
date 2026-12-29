@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.3](https://github.com/go-python/gopy/compare/v0.6.2...v0.6.3) (2026-12-29)
+
+
+### Bug Fixes
+
+* do not crash when creating Python bytes from a 0-length Golang bytes ([#394](https://github.com/go-python/gopy/issues/394)) ([441c8d7](https://github.com/go-python/gopy/commit/441c8d7d7c02352b66c8add5df964686650dc1f0))
+* flaky memory leak check in cstrings test ([#431](https://github.com/go-python/gopy/issues/431)) ([b656f6d](https://github.com/go-python/gopy/commit/b656f6d0d772da64708e33d067d73b5d937a69e5))
+* skip CI runs 'release-please' changes ([#434](https://github.com/go-python/gopy/issues/434)) ([494bf53](https://github.com/go-python/gopy/commit/494bf5367891b73cf318d026374d5e77a0d3aa83))
+* update all github actions/workflows. ([#429](https://github.com/go-python/gopy/issues/429)) ([7656308](https://github.com/go-python/gopy/commit/76563080ee488d13f2e0333a1bf7bf8752344b21))
+
 ## [0.6.2](https://github.com/go-python/gopy/compare/v0.6.1...v0.6.2) (2026-12-26)
 
 
