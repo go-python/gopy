@@ -28,17 +28,14 @@ type shimABI interface {
 	// sliceSupported reports whether a slice or array of esym can be
 	// bound; genSliceInit skips it if not.
 	sliceSupported(esym *symbol) bool
-	// genComplexFunc generates fsym if it needs a path of its own for its
-	// complex64/128 values, and reports whether it did.
-	genComplexFunc(g *pyGen, fsym *Func) bool
 	// complexParts returns the cgo type of each part, if a value of sym
 	// crosses as two floats rather than as sym.cgoname.
 	complexParts(sym *symbol) (part string, ok bool)
 
 	// callbackParam returns the declarations of the exported function's
-	// parameter anm, of type sym, in the cgo shim and in build.py, if it is
-	// a callback declared unlike any other parameter (ok true).
-	callbackParam(g *pyGen, anm string, sym *symbol) (goArg, pyArg string, ok bool)
+	// parameter of type sym, named goAnm in the cgo shim and anm in build.py,
+	// if it is a callback declared unlike any other parameter (ok true).
+	callbackParam(g *pyGen, goAnm, anm string, sym *symbol) (goArg, pyArg string, ok bool)
 	// callbackPrologue returns the Go statements that set up the func-typed
 	// argument anm, at the start of the exported function.
 	callbackPrologue(anm string) string
@@ -123,11 +120,9 @@ func (cpythonShim) funcSupported(g *pyGen, args, res []*Var) bool { return true 
 
 func (cpythonShim) sliceSupported(esym *symbol) bool { return true }
 
-func (cpythonShim) genComplexFunc(g *pyGen, fsym *Func) bool { return false }
-
 func (cpythonShim) complexParts(sym *symbol) (string, bool) { return "", false }
 
-func (cpythonShim) callbackParam(g *pyGen, anm string, sym *symbol) (string, string, bool) {
+func (cpythonShim) callbackParam(g *pyGen, goAnm, anm string, sym *symbol) (string, string, bool) {
 	return "", "", false
 }
 

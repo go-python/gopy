@@ -9,12 +9,14 @@ _examples/arrays | yes
 _examples/callbacks | yes
 _examples/cgo | yes
 _examples/cgoldflags | yes
+_examples/complexfuncs | yes
 _examples/consts | yes
 _examples/cstrings | yes
 _examples/empty | yes
 _examples/funcs | yes
 _examples/gilstring | yes
 _examples/gobytes | yes
+_examples/gopy_r | yes
 _examples/gopygc | yes
 _examples/gostrings | yes
 _examples/hi | yes
@@ -23,6 +25,7 @@ _examples/lot | yes
 _examples/maps | yes
 _examples/named | yes
 _examples/osfile | yes
+_examples/packet | yes
 _examples/pkgconflict | yes
 _examples/pointers | yes
 _examples/pyerrors | yes

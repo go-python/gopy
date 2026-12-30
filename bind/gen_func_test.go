@@ -123,3 +123,12 @@ func TestArgCallExprPrecedenceMatchesPremarshalDecision(t *testing.T) {
 		})
 	}
 }
+
+func TestArgCallExprPlainCComplex(t *testing.T) {
+	g := &pyGen{shim: plainCShim{}}
+	sym := &symbol{goname: "complex128", cgoname: "*C.PyObject", py2go: "complex128PyToGo"}
+	expr, needsGIL := g.argCallExpr(false, false, "x", sym)
+	if expr != "complex128PyToGoPlainC(x_re, x_im)" || needsGIL {
+		t.Errorf("argCallExpr() = %q, %v; want %q, false", expr, needsGIL, "complex128PyToGoPlainC(x_re, x_im)")
+	}
+}

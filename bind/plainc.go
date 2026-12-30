@@ -67,10 +67,10 @@ func (plainCShim) pyGenerate(g *pyGen) string {
 	return "\nmod.generate()\n\n"
 }
 
-// funcSupported rejects a raw PyObject* (complex64/128, which
-// genComplexFunc handles in a narrow case, and a callback argument of a type
-// callbackSig doesn't handle), rather than emit a signature referencing the
-// CPython C API, which would fail to even compile under goPreamblePlainC.
+// funcSupported rejects a raw PyObject* (a callback argument of a type
+// callbackSig doesn't handle; complex64/128 cross as two floats instead, see
+// complexParts), rather than emit a signature referencing the CPython C API,
+// which would fail to even compile under goPreamblePlainC.
 func (plainCShim) funcSupported(g *pyGen, args, res []*Var) bool {
 	for _, arg := range args {
 		sarg := current.symtype(arg.GoType())
@@ -80,12 +80,12 @@ func (plainCShim) funcSupported(g *pyGen, args, res []*Var) bool {
 			if g.callbackSig(sarg) == nil {
 				return false
 			}
-		case sarg.cpyname == "PyObject*":
+		case sarg.cpyname == "PyObject*" && !isComplexSym(sarg):
 			return false
 		}
 	}
 	for _, ret := range res {
-		if sret := current.symtype(ret.GoType()); sret != nil && sret.cpyname == "PyObject*" {
+		if sret := current.symtype(ret.GoType()); sret != nil && sret.cpyname == "PyObject*" && !isComplexSym(sret) {
 			return false
 		}
 	}
@@ -97,10 +97,6 @@ func (plainCShim) funcSupported(g *pyGen, args, res []*Var) bool {
 // would reference *C.PyObject, which goPreamblePlainC doesn't declare.
 func (plainCShim) sliceSupported(esym *symbol) bool {
 	return esym == nil || esym.cpyname != "PyObject*" || isComplexSym(esym)
-}
-
-func (plainCShim) genComplexFunc(g *pyGen, fsym *Func) bool {
-	return g.genFuncComplexPlainC(fsym)
 }
 
 // A complex64/complex128 value has no single C type that cffi or a C++
@@ -120,11 +116,11 @@ func (plainCShim) complexParts(sym *symbol) (string, bool) {
 	return "", false
 }
 
-func (s plainCShim) callbackParam(g *pyGen, anm string, sym *symbol) (string, string, bool) {
+func (s plainCShim) callbackParam(g *pyGen, goAnm, anm string, sym *symbol) (string, string, bool) {
 	if !sym.isSignature() {
 		return "", "", false
 	}
-	goArg := fmt.Sprintf("%s %s", anm, s.cb.cbGoParam())
+	goArg := fmt.Sprintf("%s %s", goAnm, s.cb.cbGoParam())
 	pyArg := fmt.Sprintf("param('%s', '%s')", g.callbackSig(sym).pyType(), anm)
 	return goArg, pyArg, true
 }
@@ -207,6 +203,24 @@ func isComplexSym(sym *symbol) bool {
 // The methods below say how a value of a given symbol crosses the shim, so
 // that the generators only differ by backend where shimABI.complexParts says
 // it crosses as two floats.
+
+// splitsComplex reports whether a value of sym crosses as two floats.
+func (g *pyGen) splitsComplex(sym *symbol) bool {
+	_, ok := g.shim.complexParts(sym)
+	return ok
+}
+
+// goArgNames returns the names of args in the exported function's
+// declaration (see goSafeSplitNames).
+func (g *pyGen) goArgNames(args []*Var, pkgnm string) []string {
+	names := make([]string, len(args))
+	split := make([]bool, len(args))
+	for i, arg := range args {
+		names[i] = arg.Name()
+		split[i] = g.splitsComplex(arg.sym)
+	}
+	return goSafeSplitNames(names, split, pkgnm)
+}
 
 // cgoParam returns the declaration of the parameter of an exported function
 // that carries a value of sym.

@@ -105,36 +105,61 @@ func (g *pyGen) callbackSig(sym *symbol) *callbackSig {
 		return nil
 	}
 	cb := &callbackSig{}
-	for i := 0; i < sig.Params().Len(); i++ {
-		p, ok := newCallbackParam(sig.Params().At(i), i)
-		if !ok {
-			return nil
-		}
-		cb.params = append(cb.params, p)
-	}
+	qual := ""
 	if sig.Results().Len() == 1 {
 		r, ok := newCallbackResult(sig.Results().At(0).Type())
 		if !ok {
 			return nil
 		}
 		cb.ret = r
+		if i := strings.LastIndex(r.gotyp, "."); i >= 0 {
+			qual = r.gotyp[:i]
+		}
+	}
+	args := make([]string, sig.Params().Len())
+	for i := range args {
+		args[i] = sig.Params().At(i).Name()
+	}
+	names := goSafeNames(args, qual)
+	used := make(map[string]bool, len(names)+1)
+	used[qual] = true
+	for _, nm := range names {
+		used[nm] = true
+	}
+	for i := range names {
+		p, ok := newCallbackParam(sig.Params().At(i), names[i], used)
+		if !ok {
+			return nil
+		}
+		cb.params = append(cb.params, p)
 	}
 	return cb
 }
 
-// cStringPre returns the Go statements that make the C string _c<nm> from
-// expr, for the duration of the call.  The python side copies it.
-func cStringPre(nm, expr string) string {
-	return fmt.Sprintf("_c%[1]s := %[2]s\ndefer C.free(unsafe.Pointer(_c%[1]s))\n", nm, expr)
+// cStringTemp returns the name of the C string made from the parameter nm:
+// _c<nm>, prefixed with underscores until it is neither reserved nor in
+// used, which it is then added to.
+func cStringTemp(nm string, used map[string]bool) string {
+	tmp := "_c" + nm
+	for used[tmp] || goReserved(tmp) {
+		tmp = "_" + tmp
+	}
+	used[tmp] = true
+	return tmp
 }
 
-func newCallbackParam(v *types.Var, i int) (callbackParam, bool) {
+// cStringPre returns the Go statements that make the C string tmp from
+// expr, for the duration of the call.  The python side copies it.
+func cStringPre(tmp, expr string) string {
+	return fmt.Sprintf("%[1]s := %[2]s\ndefer C.free(unsafe.Pointer(%[1]s))\n", tmp, expr)
+}
+
+func newCallbackParam(v *types.Var, nm string, used map[string]bool) (callbackParam, bool) {
 	typ := v.Type()
 	vsym := current.symtype(typ)
 	if vsym == nil {
 		return callbackParam{}, false
 	}
-	nm := pySafeArg(v.Name(), i)
 	p := callbackParam{name: nm, gotyp: current.typeGoName(typ)}
 
 	if vsym.hasHandle() && vsym.isPtrOrIface() {
@@ -143,8 +168,8 @@ func newCallbackParam(v *types.Var, i int) (callbackParam, bool) {
 		return p, true
 	}
 	if vsym.goname == "interface{}" {
-		p.ctype, p.conv = cbCString, "_c"+nm
-		p.pre = cStringPre(nm, fmt.Sprintf("%s(%s)%s", vsym.go2py, nm, vsym.go2pyParenEx))
+		p.ctype, p.conv = cbCString, cStringTemp(nm, used)
+		p.pre = cStringPre(p.conv, fmt.Sprintf("%s(%s)%s", vsym.go2py, nm, vsym.go2pyParenEx))
 		return p, true
 	}
 	bt, ok := typ.Underlying().(*types.Basic)
@@ -158,8 +183,8 @@ func newCallbackParam(v *types.Var, i int) (callbackParam, bool) {
 	case cbBool:
 		p.conv = fmt.Sprintf("C.%s(boolGoToPy(bool(%s)))", p.ctype.c(), nm)
 	case cbCString:
-		p.conv = "_c" + nm
-		p.pre = cStringPre(nm, fmt.Sprintf("C.CString(string(%s))", nm))
+		p.conv = cStringTemp(nm, used)
+		p.pre = cStringPre(p.conv, fmt.Sprintf("C.CString(string(%s))", nm))
 	default:
 		p.conv = fmt.Sprintf("C.%s(%s)", p.ctype.c(), nm)
 	}
