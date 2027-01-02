@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.4](https://github.com/go-python/gopy/compare/v0.6.3...v0.6.4) (2027-01-02)
+
+
+### Documentation
+
+* remove the obsolete AppVeyor badge ([#436](https://github.com/go-python/gopy/issues/436)) ([b5eb399](https://github.com/go-python/gopy/commit/b5eb39905793740aee078063fc9a13de1a6f9153))
+
 ## [0.6.3](https://github.com/go-python/gopy/compare/v0.6.2...v0.6.3) (2026-12-29)
 
 
